@@ -39,6 +39,12 @@ public abstract class LivingEntityMixin {
         if (Hooks.death(self)) ci.cancel();
     }
 
+    // Vanilla setzt das Flag hier nach den Effekten neu (auch im ersten Tick); Paper haelt es mit persistentInvisibility.
+    @Inject(method = "updateInvisibilityStatus", at = @At("RETURN"))
+    private void bauhilfe$keepInvisible(CallbackInfo ci) {
+        if (((EntityDuck) this).bauhilfe$keepInvisible()) ((LivingEntity) (Object) this).setInvisible(true);
+    }
+
     @Inject(method = "isPushable", at = @At("RETURN"), cancellable = true)
     private void bauhilfe$pushable(CallbackInfoReturnable<Boolean> cir) {
         if (!((EntityDuck) this).bauhilfe$collidable()) cir.setReturnValue(false);

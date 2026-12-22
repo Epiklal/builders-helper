@@ -169,7 +169,10 @@ public class CraftEntity implements Entity {
     @Override public void setSilent(boolean f) { entity.setSilent(f); }
     @Override public String getName() { return entity.getName().getString(); }
 
-    public void setInvisible(boolean invisible) { entity.setInvisible(invisible); }
+    public void setInvisible(boolean invisible) {
+        ((EntityDuck) entity).bauhilfe$setKeepInvisible(invisible);
+        entity.setInvisible(invisible);
+    }
 
     @Override public boolean equals(Object o) { return o instanceof CraftEntity c && c.getEntityId() == getEntityId(); }
     @Override public int hashCode() { return getEntityId(); }

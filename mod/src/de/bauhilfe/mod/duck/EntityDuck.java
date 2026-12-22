@@ -13,4 +13,7 @@ public interface EntityDuck {
     void bauhilfe$setVisibleByDefault(boolean visible);
     boolean bauhilfe$collidable();
     void bauhilfe$setCollidable(boolean collidable);
+    /** Bukkit-setInvisible: bleibt auch ohne Unsichtbarkeits-Effekt und ueber Neustarts erhalten (wie Paper). */
+    boolean bauhilfe$keepInvisible();
+    void bauhilfe$setKeepInvisible(boolean keep);
 }

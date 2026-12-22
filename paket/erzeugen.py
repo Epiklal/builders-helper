@@ -10,8 +10,9 @@ import modelle
 jar, blocks, src, out = sys.argv[1:5]
 F = {}
 def put(p, o): F[p] = json.dumps(o, indent=1)
+# Ab Paketformat 65 (1.21.9) nur noch min_format/max_format; pack_format und supported_formats lehnt der Client ab.
 put('pack.mcmeta', {'pack': {'description': "Builder's Helper: slabs, stairs and glass",
-                             'pack_format': 75, 'supported_formats': [75, 97], 'min_format': 75, 'max_format': 97}})
+                             'min_format': 75, 'max_format': 97}})
 put('assets/nextlvl/models/block/unsichtbar.json', {'textures': {'particle': 'minecraft:block/glass'}, 'elements': []})
 for b in ('petrified_oak_slab', 'waxed_oxidized_cut_copper_stairs'):
     put('assets/minecraft/blockstates/%s.json' % b, {'variants': {'': {'model': 'nextlvl:block/unsichtbar'}}})
@@ -28,7 +29,7 @@ for p, text in list(F.items()):
             text = text.replace('"%s"' % n, '"%s"' % o)
         F[OVERLAY + '/' + p] = text
 meta = json.loads(F['pack.mcmeta'])
-meta['overlays'] = {'entries': [{'formats': [75, 87], 'min_format': 75, 'max_format': 87, 'directory': OVERLAY}]}
+meta['overlays'] = {'entries': [{'min_format': 75, 'max_format': 87, 'directory': OVERLAY}]}
 F['pack.mcmeta'] = json.dumps(meta, indent=1)
 res = os.path.join(os.path.dirname(os.path.abspath(src)), '../../../resources/paket-modelle.txt')
 with open(os.path.normpath(res), 'w') as f:

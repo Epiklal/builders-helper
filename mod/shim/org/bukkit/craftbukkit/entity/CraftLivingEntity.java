@@ -37,7 +37,7 @@ public class CraftLivingEntity extends CraftEntity implements org.bukkit.entity.
 
     @Override public void setCollidable(boolean c) { ((EntityDuck) entity).bauhilfe$setCollidable(c); }
     @Override public boolean isCollidable() { return ((EntityDuck) entity).bauhilfe$collidable(); }
-    @Override public void setInvisible(boolean invisible) { entity.setInvisible(invisible); }
+    @Override public void setInvisible(boolean invisible) { super.setInvisible(invisible); }
 
     @Override public void setRemoveWhenFarAway(boolean remove) {
         if (entity instanceof net.minecraft.world.entity.Mob m) {

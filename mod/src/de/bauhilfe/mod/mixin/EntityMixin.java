@@ -33,6 +33,7 @@ public abstract class EntityMixin implements EntityDuck {
     @Unique private boolean bauhilfe$noPersist;
     @Unique private boolean bauhilfe$invisible;
     @Unique private boolean bauhilfe$noCollide;
+    @Unique private boolean bauhilfe$keepInvisible;
 
     @Override public CompoundTag bauhilfe$pdc() {
         if (bauhilfe$pdc == null) bauhilfe$pdc = new CompoundTag();
@@ -47,12 +48,16 @@ public abstract class EntityMixin implements EntityDuck {
     @Override public void bauhilfe$setVisibleByDefault(boolean v) { bauhilfe$invisible = !v; }
     @Override public boolean bauhilfe$collidable() { return !bauhilfe$noCollide; }
     @Override public void bauhilfe$setCollidable(boolean c) { bauhilfe$noCollide = !c; }
+    @Override public boolean bauhilfe$keepInvisible() { return bauhilfe$keepInvisible; }
+    @Override public void bauhilfe$setKeepInvisible(boolean k) { bauhilfe$keepInvisible = k; }
 
     @Inject(method = "saveWithoutId", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;addAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueOutput;)V", shift = At.Shift.AFTER))
     private void bauhilfe$save(ValueOutput out, CallbackInfo ci) {
         if (bauhilfe$pdc != null && !bauhilfe$pdc.isEmpty()) out.store("BukkitValues", CompoundTag.CODEC, bauhilfe$pdc);
         if (bauhilfe$invisible) out.putBoolean("BauHilfe.Invisible", true);
         if (bauhilfe$noCollide) out.putBoolean("BauHilfe.NoCollide", true);
+        // Vanilla speichert das Unsichtbar-Flag nicht; Paper nutzt diesen Schluessel, damit bleiben Welten austauschbar.
+        if (bauhilfe$keepInvisible) out.putBoolean("Bukkit.invisible", true);
     }
 
     @Inject(method = "load", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;readAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueInput;)V", shift = At.Shift.AFTER))
@@ -61,6 +66,10 @@ public abstract class EntityMixin implements EntityDuck {
         bauhilfe$invisible = in.getBooleanOr("BauHilfe.Invisible", false);
         bauhilfe$noCollide = in.getBooleanOr("BauHilfe.NoCollide", false);
         if (bauhilfe$invisible) Visibility.markInvisible();
+        if (in.getBooleanOr("Bukkit.invisible", false)) {
+            bauhilfe$keepInvisible = true;
+            ((Entity) (Object) this).setInvisible(true);
+        }
     }
 
     @Inject(method = "setRemoved", at = @At("HEAD"))
