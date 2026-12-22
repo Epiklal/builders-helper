@@ -1,0 +1,18 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "All-Rights-Reserved"
+
+[[mods]]
+modId = "buildershelper"
+version = "${version}"
+displayName = "Builder's Helper"
+description = "Slabs and stairs for every block, vertical stairs, diagonal fences, rope bridges, wall lanterns and seats. Server-side, players need no mod."
+
+[[mixins]]
+config = "buildershelper.mixins.json"
+
+[[dependencies.buildershelper]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft}]"
+side = "BOTH"

@@ -1,0 +1,22 @@
+name: BuildersHelper
+version: '${version}'
+main: de.bauhilfe.BauHilfePlugin
+api-version: '1.21'
+softdepend: [Settings, ViaVersion, Geyser-Spigot, floodgate]
+description: Slabs and stairs for every block, vertical stairs, diagonal fences, rope bridges, wall lanterns and seats. No client mod needed.
+commands:
+  buildershelper:
+    description: Builder's Helper commands
+    usage: /buildershelper
+    aliases: [bh, bauhilfe]
+    permission: buildershelper.use
+permissions:
+  buildershelper.use:
+    description: Use Builder's Helper (lanterns, fences, seats, slabs, bridges)
+    default: true
+  buildershelper.give:
+    description: Give yourself slabs/stairs and the bridge tool by command
+    default: op
+  buildershelper.admin:
+    description: Clean up orphaned displays, convert wool slabs, resend the pack
+    default: op

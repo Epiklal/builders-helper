@@ -1,0 +1,28 @@
+# Builder's Helper
+#
+# If the Settings plugin is installed, the bridge and resource-pack values are managed there (/settings)
+# and the values below are ignored. "hidden-bases" and "debug" always come from this file.
+# Ist das Settings-Plugin installiert, stehen Brücken- und Paket-Werte dort (/settings).
+
+bridge:
+  # Invisible collision + display parts per chunk for rope bridges (0 = no limit).
+  # A bridge 64 long and 5 wide has about 2000 parts spread over 4-6 chunks.
+  max-parts-per-chunk: 800
+
+resource-pack:
+  # Download URL of the Builder's Helper resource pack (zip). Empty = no pack: slabs/stairs are drawn with small cubes,
+  # glass slabs are shown as concrete in the glass colour.
+  url: ""
+  # SHA-1 of the zip (40 hex characters).
+  sha1: ""
+  # true = players who decline the pack are kicked.
+  required: false
+
+hidden-bases:
+  # With the pack, petrified oak slabs and waxed oxidized cut copper stairs are invisible (Builder's Helper uses them as
+  # base). Real ones in your world are changed to oak slabs / unwaxed oxidized cut copper stairs, which look the
+  # same. Turn off only if you never use the resource pack.
+  convert-real-blocks: true
+
+# Console test commands (teststufe, testtreppe, testbruecke, ...). Only for development.
+debug: false

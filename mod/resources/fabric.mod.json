@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "buildershelper",
+  "version": "${version}",
+  "name": "Builder's Helper",
+  "description": "Slabs and stairs for every block, vertical stairs, diagonal fences, rope bridges, wall lanterns and seats. Server-side, players need no mod.",
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": { "main": ["de.bauhilfe.mod.fabric.FabricEntry"] },
+  "mixins": ["buildershelper.mixins.json"],
+  "depends": { "fabricloader": ">=0.17", "minecraft": "${minecraft}" }
+}

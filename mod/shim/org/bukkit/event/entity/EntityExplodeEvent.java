@@ -1,0 +1,28 @@
+package org.bukkit.event.entity;
+
+import java.util.List;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
+import org.bukkit.event.CancellableEvent;
+
+public class EntityExplodeEvent extends CancellableEvent {
+    private Entity entity;
+    private Location location;
+    private List<Block> blocks;
+    private float yield;
+
+    public EntityExplodeEvent(Entity entity, Location location, List<Block> blocks, float yield) {
+        this.entity = entity;
+        this.location = location;
+        this.blocks = blocks;
+        this.yield = yield;
+    }
+
+    public Entity getEntity() { return entity; }
+    public Location getLocation() { return location; }
+    public List<Block> getBlocks() { return blocks; }
+    public float getYield() { return yield; }
+    public List<Block> blockList() { return blocks; }
+    public void setYield(float y) { yield = y; }
+}

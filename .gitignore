@@ -1,0 +1,5 @@
+build/
+mod/build/
+paket/__pycache__/
+paket/dist/
+*.class

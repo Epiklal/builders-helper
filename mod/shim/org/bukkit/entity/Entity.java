@@ -1,0 +1,51 @@
+package org.bukkit.entity;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+
+public interface Entity {
+    UUID getUniqueId();
+    int getEntityId();
+    EntityType getType();
+    World getWorld();
+    Location getLocation();
+    BoundingBox getBoundingBox();
+    double getWidth();
+    double getHeight();
+    Vector getVelocity();
+    void setVelocity(Vector v);
+    boolean isOnGround();
+    boolean isValid();
+    boolean isDead();
+    void remove();
+    boolean teleport(Location loc);
+    boolean spawnAt(Location loc);
+    boolean isPersistent();
+    void setPersistent(boolean persistent);
+    boolean isVisibleByDefault();
+    void setVisibleByDefault(boolean visible);
+    PersistentDataContainer getPersistentDataContainer();
+    Set<String> getScoreboardTags();
+    boolean addScoreboardTag(String tag);
+    boolean removeScoreboardTag(String tag);
+    List<Entity> getPassengers();
+    boolean addPassenger(Entity passenger);
+    boolean removePassenger(Entity passenger);
+    boolean eject();
+    Entity getVehicle();
+    boolean isInsideVehicle();
+    boolean leaveVehicle();
+    boolean hasGravity();
+    void setGravity(boolean gravity);
+    void setFallDistance(float distance);
+    float getFallDistance();
+    void setInvulnerable(boolean flag);
+    void setSilent(boolean flag);
+    String getName();
+}
