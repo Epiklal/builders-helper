@@ -243,10 +243,46 @@ FRINGE_MATS = {"GRASS_BLOCK", "PODZOL", "MYCELIUM", "CRIMSON_NYLIUM", "WARPED_NY
 SIDES = ("north", "south", "west", "east")
 
 
+def boxes_of(cells):
+    """Halbwuerfel zu Quadern zusammenfassen (weniger Flaechen fuer den Client). Nur Saeulen mit gleicher Belegung
+    in der Hoehe kommen in einen Quader, damit der Grasrand (fringe) je Quader gleich bleibt."""
+    cols = {}
+    for x, y, z in cells:
+        cols.setdefault((x, z), set()).add(y)
+    pats = {}
+    for col, ys in cols.items():
+        pats.setdefault((min(ys), max(ys)), set()).add(col)
+    out = []
+    for (y0, y1), cs in pats.items():
+        if len(cs) == 4:
+            rects = [((0, 0), (1, 1))]
+        else:
+            rects = []
+            for z in (0, 1):
+                if {(0, z), (1, z)} <= cs:
+                    rects.append(((0, z), (1, z)))
+                    cs = cs - {(0, z), (1, z)}
+            for x in (0, 1):
+                if {(x, 0), (x, 1)} <= cs:
+                    rects.append(((x, 0), (x, 1)))
+                    cs = cs - {(x, 0), (x, 1)}
+            rects += [(c, c) for c in sorted(cs)]
+        out += [((x0, y0, z0), (x1, y1, z1)) for (x0, z0), (x1, z1) in rects]
+    return sorted(out)
+
+
+def _cell_range(lo, hi, a, b):
+    """Zellen (0/1) entlang einer Achse, die das Stueck a..b (Pixel) im Quader lo..hi beruehrt."""
+    c0 = min(int(a // 8), 1)
+    c1 = min(int((b - 1e-6) // 8), 1) if b > a else c0
+    return range(max(lo, c0), min(hi, c1) + 1)
+
+
 def build_model(parts, key, rot, fringe=False):
     """parts: [(Elemente, Texturen)] des Blockmodells; rot: Drehung des Blockzustands (macht BauHilfe am Display).
     fringe: Seitentextur je Viertel-Saeule so verschieben, dass ihr oberer Rand an der Oberkante der Saeule liegt."""
     cells = model_cells(shape_cells(key), rot)
+    boxes = boxes_of(cells)
     out, textures = [], {}
     for pi, (elements, tex) in enumerate(parts):
         def tref(v):
@@ -268,10 +304,11 @@ def build_model(parts, key, rot, fringe=False):
                         fc.pop("cullface", None)
                     out.append(e)
                 continue
-            for c in sorted(cells):
-                lo = [c[i] * 8 for i in range(3)]
+            for bl, bh in boxes:
+                lo = [bl[i] * 8 for i in range(3)]
+                hi = [(bh[i] + 1) * 8 for i in range(3)]
                 nf = [max(f[i], lo[i]) for i in range(3)]
-                nt = [min(t[i], lo[i] + 8) for i in range(3)]
+                nt = [min(t[i], hi[i]) for i in range(3)]
                 if any(nf[i] > nt[i] or (nf[i] == nt[i] and f[i] != t[i]) for i in range(3)):
                     continue
                 faces = {}
@@ -281,17 +318,24 @@ def build_model(parts, key, rot, fringe=False):
                     plane = nt[axis] if sign > 0 else nf[axis]
                     orig = t[axis] if sign > 0 else f[axis]
                     if plane != orig:
-                        # Schnittflaeche: weg, wenn der Halbwuerfel dahinter auch zur Form gehoert
-                        nb = list(c)
-                        nb[axis] += sign
-                        if 0 <= nb[axis] <= 1 and tuple(nb) in cells:
-                            continue
+                        # Schnittflaeche: weg, wenn alle Halbwuerfel dahinter auch zur Form gehoeren
+                        k = bh[axis] + 1 if sign > 0 else bl[axis] - 1
+                        if 0 <= k <= 1:
+                            o1, o2 = [i for i in range(3) if i != axis]
+                            behind = []
+                            for u in _cell_range(bl[o1], bh[o1], nf[o1], nt[o1]):
+                                for w in _cell_range(bl[o2], bh[o2], nf[o2], nt[o2]):
+                                    n = [0, 0, 0]
+                                    n[axis], n[o1], n[o2] = k, u, w
+                                    behind.append(tuple(n))
+                            if behind and all(n in cells for n in behind):
+                                continue
                     uv = fc.get("uv") or default_uv(name, f, t)
                     r = fc.get("rotation", 0)
                     cf, ct = nf, nt
                     if fringe and name in SIDES and f[1] == 0 and t[1] == 16 and rot == (0, 0):
                         # Saeule endet schon auf halber Hoehe -> Textur um 8 nach unten schieben (Rand oben)
-                        shift = 0 if (c[0], 1, c[2]) in cells else 8
+                        shift = 0 if bh[1] == 1 else 8
                         cf, ct = list(nf), list(nt)
                         cf[1] += shift
                         ct[1] += shift
@@ -346,6 +390,43 @@ for _b in ("", "EXPOSED_", "WEATHERED_", "OXIDIZED_"):
                                           "_an_p": {"lit": "true", "powered": "true"}}
 
 
+# Eine Entity fuer alle Spieler (WoolSlabs/WoolStairs): das Item-Display zeigt den normalen Block-Gegenstand, auf
+# die Stufen-Haelfte gestaucht (ohne Paket: flacher Block). Das Paket ersetzt den Gegenstand ueber custom_model_data
+# durch das echte Modell, vorher um genau diese Stauchung vergroessert -> sieht aus wie das normale Modell.
+# Muss zu PackModels.spawnSingle passen: Skalierung (K, KY, K), Verschiebung ty, Mitte des Blocks.
+SINGLE_E = 0.005                      # Aussenflaechen etwas groesser (ohne Paket liegt die Basis genau darunter)
+SINGLE_K = 1 + 2 * SINGLE_E
+SINGLE_KY = 0.5 + 2 * SINGLE_E
+SINGLE_KEYS = ["d", "u"] + ["st_%s_%s_%s" % (f, h, s) for f in "nesw" for h in "bt" for s in ("s", "il", "ir", "ol", "or")]
+
+
+def single_ty(key):
+    """Verschiebung der Stufen-Haelfte (Bloecke, von der Blockmitte): unten -0,25, oben +0,25."""
+    return -0.25 if key == "d" or key.split("_")[-2:-1] == ["b"] else 0.25
+
+
+def stretch(model, ty):
+    def tr(v, axis):
+        if axis == 1:
+            return round(8 + (v - 8 - 16 * ty) / SINGLE_KY, 4)
+        return round(8 + (v - 8) / SINGLE_K, 4)
+    m = json.loads(json.dumps(model))
+    for el in m["elements"]:
+        el["from"] = [tr(el["from"][i], i) for i in range(3)]
+        el["to"] = [tr(el["to"][i], i) for i in range(3)]
+        if "rotation" in el and "origin" in el["rotation"]:
+            el["rotation"]["origin"] = [tr(el["rotation"]["origin"][i], i) for i in range(3)]
+    return m
+
+
+def single_ok(parts, rot, mat):
+    """Nur ohne schraege Elemente (wuerden beim Strecken verzerrt), ohne Kippen und ohne wechselnde Anzeige."""
+    if rot[0] != 0 or mat in EXTRA:
+        return False
+    return not any(el.get("rotation") and el["rotation"].get("angle", 0) != 0 and el["rotation"].get("axis") != "y"
+                   for elements, _ in parts for el in elements)
+
+
 def generate(jar_path, blocks_json, java_src):
     jar = Jar(jar_path)
     blocks = json.load(open(blocks_json))
@@ -354,7 +435,7 @@ def generate(jar_path, blocks_json, java_src):
         name = mat.lower()
         variants = {"": None}
         variants.update(EXTRA.get(mat, {}))
-        models, rot0, why = {}, None, None
+        models, rot0, why, single = {}, None, None, False
         for suffix, extra in variants.items():
             parts, rot = state_parts(jar, blocks, name, extra)
             if parts is None:
@@ -364,6 +445,8 @@ def generate(jar_path, blocks_json, java_src):
                 rot0 = rot
             for key in KEYS + (MASK_KEYS if mat in MASK_MATS else BEAM_KEYS):
                 models[key + suffix] = build_model(parts, key, rot, mat in FRINGE_MATS)
+            if suffix == "" and single_ok(parts, rot, mat):
+                single = True
         if why:
             skipped[mat] = why
             continue
@@ -381,7 +464,21 @@ def generate(jar_path, blocks_json, java_src):
         files["assets/nextlvl/items/bh/%s.json" % name] = json.dumps({"model": {
             "type": "minecraft:select", "property": "minecraft:custom_model_data", "index": 0, "cases": cases,
             "fallback": {"type": "minecraft:model", "model": "nextlvl:bh/%s/d" % name}}}, separators=(",", ":"))
-        ok.append("%s %d %d" % (mat, rot0[0], rot0[1]))
+        if single and item:
+            # Vanilla-Gegenstand ueberschreiben: mit "x..." das gestreckte Modell, sonst unveraendert wie in Vanilla
+            scases = [{"when": "x0", "model": {"type": "minecraft:empty"}}]
+            for key in SINGLE_KEYS:
+                files["assets/nextlvl/models/bh/%s/x%s.json" % (name, key)] = json.dumps(
+                    stretch(models[key], single_ty(key)), separators=(",", ":"))
+                case = {"type": "minecraft:model", "model": "nextlvl:bh/%s/x%s" % (name, key)}
+                if tints:
+                    case["tints"] = tints
+                scases.append({"when": "x" + key, "model": case})
+            vanilla = json.loads(json.dumps(item))
+            vanilla["model"] = {"type": "minecraft:select", "property": "minecraft:custom_model_data", "index": 0,
+                                "cases": scases, "fallback": item["model"]}
+            files["assets/minecraft/items/%s.json" % name] = json.dumps(vanilla, separators=(",", ":"))
+        ok.append("%s %d %d%s" % (mat, rot0[0], rot0[1], " 1" if single and item else ""))
     # Normale Minecraft-Stufen und -Treppen: hochkant (und in Zellen) als Modell mit ungedrehter Textur, damit
     # Fugen/Bretter wie beim Block daneben laufen (sonst ist es das um 90 Grad gekippte Vanilla-Modell)
     stair_keys = ["v0", "v1", "v2", "v3"] + ["st_%s_%s_%s" % (f, h, s) for f in "nesw" for h in "bt" for s in ("il", "ir")]

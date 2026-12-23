@@ -15,7 +15,9 @@ import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -33,6 +35,14 @@ final class Paket implements Listener {
     private static NamespacedKey packOnlyKey;
     private static NamespacedKey noPackKey;
     private static final Set<UUID> loaded = new HashSet<>();
+    /**
+     * Geladene markierte Displays -> true = nur mit Paket, false = nur ohne Paket. Damit applyAll nicht bei jedem
+     * Join alle Displays aller Welten durchgehen muss. Entladene/entfernte Eintraege werden ungueltig (isValid)
+     * und beim naechsten Durchlauf bzw. alle PRUNE_EVERY Neuzugaenge entfernt.
+     */
+    private static final Map<Entity, Boolean> marked = new HashMap<>();
+    private static final int PRUNE_EVERY = 4096;
+    private static int addsSincePrune;
 
     private final Opt<String> url;
     private final Opt<String> sha1;
@@ -45,6 +55,31 @@ final class Paket implements Listener {
         this.url = url;
         this.sha1 = sha1;
         this.required = required;
+        marked.clear();
+        // Nach /reload oder fuer Spawn-Chunks: schon geladene Displays erfassen und Spielern, die schon online sind,
+        // die Sichtbarkeit setzen und das Paket erneut schicken (loaded ist nach dem Neuladen leer).
+        Bukkit.getScheduler().runTask(p, () -> {
+            for (World w : Bukkit.getWorlds()) {
+                for (org.bukkit.entity.Display d : w.getEntitiesByClass(org.bukkit.entity.Display.class)) {
+                    if (!isMarked(d)) continue;
+                    if (d.isVisibleByDefault()) d.setVisibleByDefault(false);
+                    register(d);
+                }
+            }
+            for (Player pl : Bukkit.getOnlinePlayers()) {
+                applyAll(pl);
+                send(pl);
+            }
+        });
+    }
+
+    private static void register(Entity d) {
+        // vor dem Eintragen aufraeumen: d selbst ist beim Spawnen (Consumer von world.spawn) noch nicht gueltig
+        if (++addsSincePrune >= PRUNE_EVERY) {
+            addsSincePrune = 0;
+            marked.keySet().removeIf(e -> !e.isValid());
+        }
+        marked.put(d, d.getPersistentDataContainer().has(packOnlyKey));
     }
 
     static boolean hasPack(Player p) {
@@ -65,6 +100,7 @@ final class Paket implements Listener {
         if (key == null) return;
         d.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
         d.setVisibleByDefault(false);
+        register(d);
         for (Player p : Bukkit.getOnlinePlayers()) apply(p, d);
     }
 
@@ -86,11 +122,22 @@ final class Paket implements Listener {
         else p.hideEntity(plugin, d);
     }
 
+    /** Wie apply, aber mit der gemerkten Art (ohne PDC lesen). */
+    private static void apply(Player p, Entity d, boolean packOnly) {
+        if (packOnly == hasPack(p)) p.showEntity(plugin, d);
+        else p.hideEntity(plugin, d);
+    }
+
     private static void applyAll(Player p) {
-        for (World w : Bukkit.getWorlds()) {
-            for (org.bukkit.entity.Display d : w.getEntitiesByClass(org.bukkit.entity.Display.class)) {
-                if (isMarked(d)) apply(p, d);
+        addsSincePrune = 0;
+        var it = marked.entrySet().iterator();
+        while (it.hasNext()) {
+            var en = it.next();
+            if (!en.getKey().isValid()) {
+                it.remove();
+                continue;
             }
+            apply(p, en.getKey(), en.getValue());
         }
     }
 
@@ -100,6 +147,10 @@ final class Paket implements Listener {
     boolean send(Player p) {
         String u = url.get() == null ? "" : url.get().trim();
         String h = sha1.get() == null ? "" : sha1.get().trim();
+        if (u.equalsIgnoreCase("auto")) { // Paket aus dem GitHub-Release dieser Version, SHA-1 steckt im Jar
+            u = AUTO_URL.replace("{v}", plugin.getPluginMeta().getVersion());
+            h = autoSha1();
+        }
         if (u.isEmpty() || !h.matches("[0-9a-fA-F]{40}")) return false;
         if (BedrockView.detect(p)) return false; // Bedrock kann Java-Pakete nicht laden
         try {
@@ -113,6 +164,25 @@ final class Paket implements Listener {
             return false;
         }
         return true;
+    }
+
+    static final String AUTO_URL = "https://github.com/Epiklal/builders-helper/releases/download/v{v}/buildershelper-pack.zip";
+    private String autoSha1;
+
+    /** SHA-1 des Pakets, das zu diesem Jar gehoert (beim Bauen als pack.sha1 eingepackt), sonst "". */
+    private String autoSha1() {
+        if (autoSha1 != null) return autoSha1;
+        String h = "";
+        try (java.io.InputStream in = plugin.getResource("pack.sha1")) {
+            if (in != null) h = new String(in.readAllBytes(), StandardCharsets.US_ASCII).trim();
+        } catch (java.io.IOException ignored) {
+        }
+        if (!h.matches("[0-9a-fA-F]{40}")) {
+            plugin.getLogger().warning("resource-pack.url is \"auto\", but this jar has no pack checksum. No pack is sent;"
+                    + " set url and sha1 yourself.");
+            h = "";
+        }
+        return autoSha1 = h;
     }
 
     /** Fuer die Konsole: allen (neu) schicken. */
@@ -162,6 +232,7 @@ final class Paket implements Listener {
         for (Entity en : e.getEntities()) {
             if (!isMarked(en)) continue;
             if (en.isVisibleByDefault()) en.setVisibleByDefault(false);
+            register(en);
             for (Player p : Bukkit.getOnlinePlayers()) apply(p, en);
         }
     }

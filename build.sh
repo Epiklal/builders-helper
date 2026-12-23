@@ -26,6 +26,13 @@ CP="$(classpath "$PAPER_MIN")"
 "$JAVAC" --release 21 -encoding UTF-8 -Xlint:-deprecation -Xlint:-removal -cp "$CP:build/stubs" -d build/classes \
     $(find src/main/java -name '*.java')
 cp src/main/resources/* build/classes/
+# Pruefsumme des Pakets einpacken (fuer resource-pack.url: auto). Das Zip muss zum Release dieser Version gehoeren.
+if [ -f paket/dist/buildershelper-pack.zip ]; then
+    sha1sum paket/dist/buildershelper-pack.zip | cut -c1-40 > build/classes/pack.sha1
+    echo "   pack.sha1 = $(cat build/classes/pack.sha1)"
+else
+    echo "!! paket/dist/buildershelper-pack.zip fehlt: url \"auto\" schickt kein Paket"
+fi
 sed -i "s/\${version}/$VERSION/" build/classes/plugin.yml
 "$JAR" --create --file "build/BuildersHelper-$VERSION.jar" -C build/classes .
 echo "OK -> build/BuildersHelper-$VERSION.jar (gebaut gegen Paper $(mcversion "$PAPER_MIN"))"

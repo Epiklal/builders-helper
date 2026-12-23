@@ -126,6 +126,7 @@ public final class BauHilfePlugin extends JavaPlugin {
                 java.util.List<org.bukkit.entity.Entity> all = w.getEntities();
                 verticalStairs.loadEntities(all);
                 slabCells.loadEntities(all);
+                fences.loadEntities(w, all);
             }
         });
         getServer().getPluginManager().registerEvents(new GrassCover(this, woolSlabs, woolStairs, slabCells, verticalStairs), this);
@@ -217,11 +218,12 @@ public final class BauHilfePlugin extends JavaPlugin {
             vanillaWool.rescanAll(n -> sender.sendMessage(Lang.tr(NamedTextColor.GREEN, "admin.convert.done", n)));
             return true;
         }
+        if (args.length >= 1 && args[0].equalsIgnoreCase("paket") && sender.hasPermission("buildershelper.admin")) {
+            // Paket an alle erneut schicken (Konsole und Admins im Spiel)
+            sender.sendMessage("Builder's Helper pack sent to " + paket.sendAll() + " players.");
+            return true;
+        }
         if (!(sender instanceof Player player)) {
-            if (args.length >= 1 && args[0].equalsIgnoreCase("paket") && sender.hasPermission("buildershelper.admin")) {
-                sender.sendMessage("Builder's Helper pack sent to " + paket.sendAll() + " players.");
-                return true;
-            }
             if (!options.debug) {
                 sender.sendMessage("Players only. Console: /bh cleanup | convert-wool | pack");
                 return true;

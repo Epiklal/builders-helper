@@ -173,6 +173,9 @@ public final class CraftWorld implements World {
         for (CraftWorld w : ws) w.save();
     }
 
+    /** Beim Stoppen: Huellen loslassen (Einzelspieler/LAN startet im selben Prozess neue Welten). */
+    public static synchronized void clear() { WORLDS.clear(); }
+
     // ------------------------------------------------------------------ Items, Klaenge, Strahlen, Spawnen
 
     @Override public Item dropItem(Location loc, ItemStack item) {

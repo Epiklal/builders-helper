@@ -36,7 +36,8 @@ final class SettingsBridge {
         o.features.put(BauHilfePlugin.Feature.SITZEN, wrap(settings.bool("funktion.sitzen").player().name("Auf Stufen sitzen").icon(Material.OAK_STAIRS)
                 .def(true).permission("buildershelper.use").description("Rechtsklick mit leerer Hand auf Stufe/Treppe = hinsetzen.", "Schleichen = aufstehen.").build()));
         o.paketUrl = wrap(settings.text("paket.url").name("Texturpaket: Adresse").icon(Material.GLASS)
-                .def("").description("Download-Adresse des Builder's-Helper-Pakets (zip).", "Leer = kein Paket, alle sehen Glas-Stufen als Beton.").build());
+                .def("auto").description("Download-Adresse des Builder's-Helper-Pakets (zip).", "auto = Paket aus dem GitHub-Release dieser Version.",
+                        "Leer = kein Paket, alle sehen Glas-Stufen als Beton.").build());
         o.paketSha1 = wrap(settings.text("paket.sha1").name("Texturpaket: SHA-1").icon(Material.GLASS)
                 .def("").description("SHA-1 der zip (40 Zeichen), steht nach dem Bauen im Log.").build());
         o.paketPflicht = wrap(settings.bool("paket.pflicht").name("Texturpaket: Pflicht").icon(Material.GLASS)

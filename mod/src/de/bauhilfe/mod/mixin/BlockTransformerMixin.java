@@ -25,24 +25,12 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /** Axt (abschaben, entwachsen, entrinden) und aehnliche Werkzeuge. */
 // NeoForge: transformBlock(ctx) ruft transformBlock(ctx, Holder) auf, daher "transformBlock*".
+// Das Event kommt direkt nach dem Berechnen des neuen Zustands (erster getPlayer-Aufruf), also vor
+// Beute (Kupferkiste), Verbrauch und Haltbarkeit: bei Abbruch passiert gar nichts.
 @Mixin(BlockTransformer.class)
 public abstract class BlockTransformerMixin {
-    @Unique private static boolean bauhilfe$cancelled;
-
-    @WrapOperation(method = "transformBlock*", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"))
-    private boolean bauhilfe$change(Level level, BlockPos pos, BlockState to, int flags, Operation<Boolean> op, @Local(argsOnly = true) UseOnContext ctx) {
-        if (Hooks.changeBlock(ctx.getPlayer(), level, pos, to)) {
-            bauhilfe$cancelled = true;
-            return false;
-        }
-        return op.call(level, pos, to, flags);
-    }
-
-    @Inject(method = "transformBlock*", at = @At(value = "INVOKE", target = de.bauhilfe.mod.compat.Targets.LEVEL_PLAY_SOUND_AT_POS), cancellable = true)
-    private void bauhilfe$stop(CallbackInfoReturnable<InteractionResult> cir) {
-        if (bauhilfe$cancelled) {
-            bauhilfe$cancelled = false;
-            cir.setReturnValue(InteractionResult.FAIL);
-        }
+    @Inject(method = "transformBlock*", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/context/UseOnContext;getPlayer()Lnet/minecraft/world/entity/player/Player;", ordinal = 0), cancellable = true)
+    private void bauhilfe$change(CallbackInfoReturnable<InteractionResult> cir, @Local(argsOnly = true) UseOnContext ctx, @Local(ordinal = 1) BlockState to) {
+        if (Hooks.changeBlock(ctx.getPlayer(), ctx.getLevel(), ctx.getClickedPos(), to)) cir.setReturnValue(InteractionResult.FAIL);
     }
 }

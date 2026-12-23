@@ -22,8 +22,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageAbortEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -85,6 +87,10 @@ final class SlabCells implements Listener, Orphans {
     private final VerticalStairs vertical;
     private final NamespacedKey displayKey;
     private final Map<UUID, Integer> lastPlaceTick = new HashMap<>();
+    /** Beim Abbau-Start angeschaute Haelfte: genau die geht kaputt, auch wenn der Spieler danach woanders hinschaut. */
+    private record Dig(Block block, Half half) {
+    }
+    private final Map<UUID, Dig> digging = new HashMap<>();
 
     SlabCells(BauHilfePlugin plugin, WoolSlabs woolSlabs, VerticalStairs vertical) {
         this.plugin = plugin;
@@ -237,7 +243,20 @@ final class SlabCells implements Listener, Orphans {
     /** Material fuer Abbau-Dauer und Toene: die angeschaute Haelfte (fuer die Barriere, siehe VerticalStairs). */
     private Material miningType(Player p, Block b) {
         Half h = targeted(p, b);
-        return h == null ? null : h.mat();
+        if (h == null) return null;
+        if (p != null) digging.put(p.getUniqueId(), new Dig(b, h));
+        return h.mat();
+    }
+
+    @EventHandler
+    public void onAbortDig(BlockDamageAbortEvent e) {
+        digging.remove(e.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        digging.remove(e.getPlayer().getUniqueId());
+        lastPlaceTick.remove(e.getPlayer().getUniqueId());
     }
 
     /** Eine einzelne Haelfte in diesem Block (Zelle, normale Stufe oder Plugin-Stufe)? */
@@ -530,7 +549,9 @@ final class SlabCells implements Listener, Orphans {
         List<Half> hs = halves(b);
         if (hs.isEmpty()) return;
         Player p = e.getPlayer();
-        Half gone = targeted(p, b);
+        Dig dig = digging.remove(p.getUniqueId());
+        // die Haelfte, deren Abbau-Tempo gezaehlt hat (sonst geht z.B. Obsidian im Wolle-Tempo kaputt)
+        Half gone = dig != null && dig.block().equals(b) && hs.contains(dig.half()) ? dig.half() : targeted(p, b);
         e.setDropItems(false);
         if (p.getGameMode() != GameMode.CREATIVE) {
             ItemStack tool = p.getInventory().getItemInMainHand();

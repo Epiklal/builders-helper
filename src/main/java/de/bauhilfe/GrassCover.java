@@ -30,6 +30,7 @@ final class GrassCover implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onPlace(BlockPlaceEvent e) {
+        if (e instanceof BuildCheck.Probe) return; // nur ein Test, nichts gesetzt
         later(e.getBlockPlaced().getRelative(0, -1, 0));
     }
 

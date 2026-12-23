@@ -219,14 +219,25 @@ final class VerticalStairs implements Listener, Orphans {
     }
 
     /** Neben einem Block hat sich etwas geaendert: Hochkant-Treppen in der Naehe neu verbinden. */
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onNearPlace(BlockPlaceEvent e) {
-        reconnectAround(e.getBlock());
+        if (e instanceof BuildCheck.Probe) return; // nur ein Bau-Test, nichts wird gesetzt
+        if (barrierNear(e.getBlock())) reconnectAround(e.getBlock());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onNearBreak(BlockBreakEvent e) {
-        reconnectAround(e.getBlock());
+        if (barrierNear(e.getBlock())) reconnectAround(e.getBlock());
+    }
+
+    /** Ohne Barriere in Reichweite gibt es dort keine Hochkant-Treppe (spart die Aufgabe bei jedem Setzen/Abbauen). */
+    private static boolean barrierNear(Block c) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if (Math.abs(dx) + Math.abs(dz) <= 2 && c.getRelative(dx, 0, dz).getType() == Material.BARRIER) return true;
+            }
+        }
+        return false;
     }
 
     void reconnectAround(Block c) {

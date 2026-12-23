@@ -44,9 +44,24 @@ final class RedstoneLamps implements Listener {
     private final BauHilfePlugin plugin;
     private final Set<Block> pending = new HashSet<>();
     private final java.util.Map<Block, Block> litBeforeBreak = new java.util.HashMap<>();
+    /**
+     * Bloecke mit Lampen-Displays (gefuellt beim Laden/Setzen, geleert wenn update() keine mehr findet). Physik-Updates
+     * an allen anderen Stufen/Treppen (auch Vanilla) kosten so nur einen Set-Zugriff statt einer geplanten Pruefung.
+     */
+    private final Set<Block> lampCells = new HashSet<>();
 
     RedstoneLamps(BauHilfePlugin plugin) {
         this.plugin = plugin;
+        // Schon geladene Lampen (Spawn-Chunks, Force-Load, /reload) einmal erfassen
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            for (org.bukkit.World w : Bukkit.getWorlds()) {
+                for (BlockDisplay d : w.getEntitiesByClass(BlockDisplay.class)) {
+                    if (isLamp(d.getBlock().getMaterial()) && d.getScoreboardTags().contains("bauhilfe")) {
+                        lampCells.add(d.getLocation().getBlock());
+                    }
+                }
+            }
+        });
     }
 
     static boolean isLamp(Material m) {
@@ -84,11 +99,13 @@ final class RedstoneLamps implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPhysics(BlockPhysicsEvent e) {
         Block b = e.getBlock();
-        if (candidate(b)) schedule(b, 1);
+        // Zellen/Hochkant (Barriere) bekommen ihre Lampen-Haelfte ohne echtes Setz-Ereignis: dort immer pruefen
+        if ((lampCells.contains(b) || b.getType() == Material.BARRIER) && candidate(b)) schedule(b, 1);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
+        if (e instanceof BuildCheck.Probe) return; // nur ein Test, nichts gesetzt
         if (candidate(e.getBlockPlaced())) schedule(e.getBlockPlaced(), 2);
     }
 
@@ -96,7 +113,11 @@ final class RedstoneLamps implements Listener {
     public void onEntitiesLoad(EntitiesLoadEvent e) {
         for (Entity en : e.getEntities()) {
             if (en instanceof BlockDisplay d && isLamp(d.getBlock().getMaterial())
-                    && d.getScoreboardTags().contains("bauhilfe")) schedule(en.getLocation().getBlock(), 5);
+                    && d.getScoreboardTags().contains("bauhilfe")) {
+                Block b = en.getLocation().getBlock();
+                lampCells.add(b);
+                schedule(b, 5);
+            }
         }
     }
 
@@ -113,9 +134,19 @@ final class RedstoneLamps implements Listener {
      * Redstone-Lampe haben). Die Displays werden nach Material gruppiert.
      */
     private void update(Block b) {
-        if (!b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4) || !candidate(b)) return;
+        if (!b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) return;
+        if (!candidate(b)) {
+            lampCells.remove(b);
+            return;
+        }
+        java.util.Map<Material, List<BlockDisplay>> groups = groups(b);
+        if (groups.isEmpty()) {
+            lampCells.remove(b);
+            return;
+        }
+        lampCells.add(b);
         boolean powered = b.isBlockIndirectlyPowered();
-        for (List<BlockDisplay> ds : groups(b).values()) {
+        for (List<BlockDisplay> ds : groups.values()) {
             boolean lit = isLit(ds.get(0));
             Material mat = ds.get(0).getBlock().getMaterial();
             if (isBulb(mat)) {
@@ -135,7 +166,7 @@ final class RedstoneLamps implements Listener {
             }
             set(b, ds, true, false);
         }
-        if (!groups(b).isEmpty()) refreshLight(b); // z. B. nach dem Abbau einer leuchtenden Haelfte
+        refreshLight(b); // z. B. nach dem Abbau einer leuchtenden Haelfte
     }
 
     private static java.util.Map<Material, List<BlockDisplay>> groups(Block b) {
@@ -204,19 +235,22 @@ final class RedstoneLamps implements Listener {
         if (cell != null && !e.isCancelled() && cell.getType() == Material.LIGHT) cell.setType(Material.AIR, false);
     }
 
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    // MONITOR: Schutz-Plugins haben die Liste dann schon gekuerzt; die Bloecke stehen noch (Explosion folgt danach)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return; // Windkugel: Block bleibt, Licht auch
         explode(e.blockList());
     }
 
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return;
         explode(e.blockList());
     }
 
     private void explode(List<Block> blocks) {
         for (Block b : blocks) {
-            if (!candidate(b)) continue;
+            if (!lampCells.contains(b) || !candidate(b)) continue;
             List<BlockDisplay> ds = lampDisplays(b);
             if (ds.stream().noneMatch(RedstoneLamps::isLit)) continue;
             Block cell = lightCell(b);

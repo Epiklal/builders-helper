@@ -29,10 +29,12 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -75,7 +77,7 @@ final class WoolSlabs implements Listener, Orphans {
     // 3 = aus halben Wuerfeln, 4 = ohne Flackern an der Oberseite, 5 = Wolle: Huelle nur fuer alte Clients,
     // 6 = Beton wie Wolle (echte 26.3-Stufe + Huelle nur fuer alte Clients)
     // 7 = Gras & Co.: verdeckte Teile als Erde
-    private static final int DISPLAY_VERSION = 7;
+    private static final int DISPLAY_VERSION = 8; // 8: eine Entity pro Stufe (PackModels.spawnSingle)
 
     /** Namen fuer "die Wollstufe" (in DyeColor-Reihenfolge) und Kurznamen fuer den Befehl. */
     static final String[] NAMES = {
@@ -106,6 +108,7 @@ final class WoolSlabs implements Listener, Orphans {
         this.displayKey = plugin.key("wool_slab_display");
         this.versionKey = plugin.key("v");
         registerRecipes();
+        Bukkit.getScheduler().runTaskTimer(plugin, cache::prune, 600L, 600L);
     }
 
     static Material wool(DyeColor c) {
@@ -297,6 +300,12 @@ final class WoolSlabs implements Listener, Orphans {
         }
     }
 
+    /** Werfer wuerden das Item als echten Block benutzen (Shulkerkiste setzen, TNT zuenden ...): aus 3 Bloecken 6. */
+    @EventHandler(ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent e) {
+        if (e.getBlock().getType() == Material.DISPENSER && materialOf(e.getItem()) != null) e.setCancelled(true);
+    }
+
     /** /bauhilfe wolle [farbe|alle] [anzahl] */
     void give(Player player, String colorArg, int amount) {
         List<Material> list = new ArrayList<>();
@@ -334,6 +343,11 @@ final class WoolSlabs implements Listener, Orphans {
         Player player = e.getPlayer();
         Block clicked = e.getClickedBlock();
         if (clicked == null) return;
+        if (!player.isSneaking() && materialOf(item) != null
+                && (clicked.getType() == Material.RESPAWN_ANCHOR || clicked.getType() == Material.COMPOSTER)) {
+            e.setCancelled(true); // Ankerladen/Kompost wuerden die Stufe als ganzen Block verbrauchen
+            return;
+        }
         if (clicked.getType().isInteractable() && !player.isSneaking()) return; // Truhen usw. normal oeffnen
 
         e.setCancelled(true); // nie den ganzen Block setzen lassen
@@ -411,6 +425,11 @@ final class WoolSlabs implements Listener, Orphans {
     }
 
     private void merge(Block b, Slot slot, Player player, EquipmentSlot hand, ItemStack item, Block against) {
+        double y0 = b.getY() + (slot.top ? 0 : 0.5);
+        BoundingBox space = new BoundingBox(b.getX(), y0, b.getZ(), b.getX() + 1, y0 + 0.5, b.getZ() + 1);
+        if (!b.getWorld().getNearbyEntities(space, en -> en instanceof LivingEntity && !en.getScoreboardTags().contains("bauhilfe")).isEmpty()) {
+            return; // jemand steht in der freien Haelfte (wie Vanilla: keine Doppelstufe)
+        }
         BlockState previous = b.getState();
         CustomMaterials.removeLight(b, slot.mat, slot.top);
         b.setBlockData(slot.mat.createBlockData(), false);
@@ -451,6 +470,10 @@ final class WoolSlabs implements Listener, Orphans {
     public void onVanillaPlace(BlockPlaceEvent e) {
         if (e instanceof BuildCheck.Probe) return; // nur ein Bau-Test, nichts wird gesetzt
         if (selfPlacing) return;
+        // Vorher keine Stufe an der Stelle -> alter Eintrag (Block ohne Abbau weg, z.B. Wither, /fill) ist ungueltig
+        if (!org.bukkit.Tag.SLABS.isTagged(e.getBlockReplacedState().getType()) && entryAt(e.getBlockPlaced()) != null) {
+            untrack(e.getBlockPlaced());
+        }
         if (materialOf(e.getItemInHand()) != null || slotAt(e.getBlockPlaced()) != null
                 || CustomMaterials.vanillaWool(e.getBlockPlaced().getType(), false) != null) e.setCancelled(true);
     }
@@ -481,12 +504,22 @@ final class WoolSlabs implements Listener, Orphans {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
-        explode(e.blockList(), e.getYield());
+        if (destroys(e.getExplosionResult())) explode(e.blockList(), e.getYield());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
-        explode(e.blockList(), e.getYield());
+        if (destroys(e.getExplosionResult())) explode(e.blockList(), e.getYield());
+    }
+
+    /** Nur echte Explosionen zerstoeren Bloecke (Windkugeln/Breeze: TRIGGER_BLOCK, mobGriefing aus: KEEP). */
+    static boolean destroys(org.bukkit.ExplosionResult r) {
+        return r == org.bukkit.ExplosionResult.DESTROY || r == org.bukkit.ExplosionResult.DESTROY_WITH_DECAY;
+    }
+
+    /** Sehr harte Materialien (Obsidian, Netherit, Anker ...) halten Explosionen aus, auch wenn die Basis Holz ist. */
+    static boolean blastProof(Material m) {
+        return m.getHardness() >= 30 || m.getHardness() < 0;
     }
 
     private void explode(List<Block> blocks, float yield) {
@@ -494,6 +527,7 @@ final class WoolSlabs implements Listener, Orphans {
             Slot s = slotAt(b);
             if (s == null) continue;
             blocks.remove(b); // selbst entfernen, damit keine Holzstufe droppt
+            if (blastProof(s.mat)) continue;
             CustomMaterials.removeLight(b, s.mat, s.top);
             untrack(b);
             removeDisplay(b);
@@ -508,14 +542,34 @@ final class WoolSlabs implements Listener, Orphans {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBurn(BlockBurnEvent e) {
         Slot s = slotAt(e.getBlock());
+        if (s != null && !s.mat.isFlammable()) e.setCancelled(true);
+    }
+
+    /** Erst aufraeumen, wenn feststeht, dass der Block abbrennt (ein anderes Plugin koennte noch abbrechen). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBurned(BlockBurnEvent e) {
+        Slot s = slotAt(e.getBlock());
         if (s == null) return;
-        if (!s.mat.isFlammable()) {
-            e.setCancelled(true);
-            return;
-        }
         CustomMaterials.removeLight(e.getBlock(), s.mat, s.top);
         untrack(e.getBlock());
         removeDisplay(e.getBlock());
+    }
+
+    /** Wither & Co. zerstoeren Bloecke ohne Abbau-Ereignis: sonst droppt die Basis-Stufe und der Eintrag bleibt. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityChange(EntityChangeBlockEvent e) {
+        if (!e.getBlockData().getMaterial().isAir()) return;
+        Block b = e.getBlock();
+        Slot s = slotAt(b);
+        if (s == null) return;
+        e.setCancelled(true); // selbst abbauen
+        if (s.mat == Material.REINFORCED_DEEPSLATE || s.mat.getHardness() < 0) return; // haelt der Wither aus
+        boolean wet = b.getBlockData() instanceof org.bukkit.block.data.Waterlogged w && w.isWaterlogged();
+        CustomMaterials.removeLight(b, s.mat, s.top);
+        untrack(b);
+        removeDisplay(b);
+        b.setType(wet ? Material.WATER : Material.AIR);
+        b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.25, 0.5), item(s.mat, 1));
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -532,6 +586,7 @@ final class WoolSlabs implements Listener, Orphans {
 
     @EventHandler
     public void onChunkLoad(ChunkLoadEvent e) {
+        cache.forget(e.getChunk()); // frisch aus dem Chunk lesen
         loadChunk(e.getChunk());
     }
 
@@ -562,6 +617,29 @@ final class WoolSlabs implements Listener, Orphans {
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
         loadEntities(e.getEntities());
+        respawnMissing(e.getChunk(), e.getEntities());
+    }
+
+    /**
+     * Eingetragene Stufen ganz ohne Anzeige (Absturz zwischen Chunk- und Entity-Speichern, /kill) neu zeichnen,
+     * sonst bleiben sie unsichtbar bzw. als Basis-Stufe stehen.
+     */
+    private void respawnMissing(Chunk chunk, List<Entity> entities) {
+        Set<Block> drawn = new HashSet<>();
+        for (Entity en : entities) {
+            if (en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey)) drawn.add(en.getLocation().getBlock());
+        }
+        World w = chunk.getWorld();
+        int cx = chunk.getX(), cz = chunk.getZ();
+        if (w.isChunkLoaded(cx, cz) && load(chunk).length == 0) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!w.isChunkLoaded(cx, cz)) return;
+            Chunk c = w.getChunkAt(cx, cz);
+            for (long p : load(c)) {
+                Block b = blockOf(c, p);
+                if (!drawn.contains(b) && slotAt(b) != null) redraw(b);
+            }
+        });
     }
 
     /** Auch beim Plugin-Start fuer schon geladene Entities aufgerufen. */
@@ -609,6 +687,21 @@ final class WoolSlabs implements Listener, Orphans {
             d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
             d.getPersistentDataContainer().set(versionKey, PersistentDataType.INTEGER, DISPLAY_VERSION);
         };
+        if (CustomMaterials.vanillaBase(mat)) {
+            // Wolle/Beton ab 26.3: echte Vanilla-Stufe, das Display ist nur die Huelle fuer alte Clients
+            CustomMaterials.spawnBox(b, mat.createBlockData(), mat, 0f, y0, 0f, 1f, y0 + 0.5f, 1f, d -> {
+                mark.accept(d);
+                OldClients.hullOnly(d);
+            });
+            return;
+        }
+        if (PackModels.single(mat)) {
+            Material look = PackModels.singleLook(b, mat, top);
+            if (look != null) {
+                PackModels.spawnSingle(b, look, top ? "u" : "d", 0f, y0, 0f, 1f, y0 + 0.5f, 1f, mark);
+                return;
+            }
+        }
         boolean model = PackModels.has(mat);
         if (model) {
             int mask = PackModels.maskOf(0f, y0, 0f, 1f, y0 + 0.5f, 1f);
@@ -628,7 +721,7 @@ final class WoolSlabs implements Listener, Orphans {
         // Ohne Texturpaket ist die Basis sichtbar: Glas -> Beton in Glasfarbe, sonst Kern in der frueheren Holzfarbe
         Material look = noPack != null ? noPack : CustomMaterials.noPackCore(mat);
         float e = noPack != null ? 0.005f : 0.0025f;
-        CustomMaterials.spawnCubes(b, look.createBlockData(), null, 0f, y0, 0f, 1f, y0 + 0.5f, 1f, null, e, d -> {
+        CustomMaterials.spawnBox(b, look.createBlockData(), null, 0f, y0, 0f, 1f, y0 + 0.5f, 1f, e, d -> {
             mark.accept(d);
             Paket.noPackOnly(d);
         });
@@ -685,8 +778,9 @@ final class WoolSlabs implements Listener, Orphans {
     @Override
     public void drop(org.bukkit.World w, String key) {
         Block b = Orphans.block(w, key);
-        Slot s = slotAt(b);
-        if (s != null) CustomMaterials.removeLight(b, s.mat, s.top);
+        Long p = entryAt(b); // roh: der Block selbst ist ja meist schon weg
+        Material m = p == null ? null : matOf(p);
+        if (m != null) CustomMaterials.removeLight(b, m, ((p >> 8) & 1) == 1);
         untrack(b);
         removeDisplay(b);
     }
@@ -727,16 +821,30 @@ final class WoolSlabs implements Listener, Orphans {
         return chunk.getBlock((int) (p & 15), (int) (p >> 32), (int) ((p >> 4) & 15));
     }
 
+    /**
+     * Plugin-Stufe an dieser Stelle. Der Block muss noch die passende Basis sein: Eintraege, deren Block ohne
+     * BauHilfe verschwunden ist (/fill, WorldEdit), machen sonst aus einer spaeter gesetzten Holzstufe eine Plugin-Stufe.
+     */
     Slot slotAt(Block b) {
-        if (!org.bukkit.Tag.SLABS.isTagged(b.getType())) return null;
-        long pos = posBits(b);
-        for (long p : load(b.getChunk())) {
-            if (posMask(p) == pos) {
-                Material m = matOf(p);
-                return m == null ? null : new Slot(m, ((p >> 8) & 1) == 1);
-            }
+        Material t = b.getType();
+        if (!org.bukkit.Tag.SLABS.isTagged(t)) return null;
+        Long p = entryAt(b);
+        if (p == null) return null;
+        Material m = matOf(p);
+        if (m == null || (t != CustomMaterials.baseSlab(m) && t != CustomMaterials.legacyBaseSlab(m)
+                && t != CustomMaterials.HIDDEN_SLAB)) return null;
+        return new Slot(m, ((p >> 8) & 1) == 1);
+    }
+
+    /** Roher Eintrag an dieser Stelle (ohne Pruefung des Blocks), sonst null. */
+    private Long entryAt(Block b) {
+        TrackCache.Data d = cache.get(b.getWorld(), b.getX() >> 4, b.getZ() >> 4);
+        if (d == null) {
+            load(b.getChunk());
+            d = cache.get(b.getWorld(), b.getX() >> 4, b.getZ() >> 4);
+            if (d == null) return null;
         }
-        return null;
+        return cache.find(d, posBits(b));
     }
 
     /** Ganz alte Wollstufen-Eintraege ("wool_slabs") ins v1-Format uebernehmen. */
@@ -755,7 +863,18 @@ final class WoolSlabs implements Listener, Orphans {
         pdc.remove(legacyStoreKey);
     }
 
+    private final TrackCache cache = new TrackCache(WoolSlabs::posMask);
+
+    /** Eintraege des Chunks. Nicht veraendern (liegt so im Zwischenspeicher)! */
     private long[] load(Chunk chunk) {
+        TrackCache.Data d = cache.get(chunk.getWorld(), chunk.getX(), chunk.getZ());
+        if (d != null) return d.all;
+        long[] data = read(chunk);
+        cache.put(chunk, data);
+        return data;
+    }
+
+    private long[] read(Chunk chunk) {
         PersistentDataContainer pdc = chunk.getPersistentDataContainer();
         long[] data = pdc.get(storeKeyV2, PersistentDataType.LONG_ARRAY);
         if (data != null) return data;
@@ -775,6 +894,7 @@ final class WoolSlabs implements Listener, Orphans {
     private void save(Chunk chunk, long[] data) {
         // auch leer speichern: Merker, dass v1 schon uebernommen ist
         chunk.getPersistentDataContainer().set(storeKeyV2, PersistentDataType.LONG_ARRAY, data);
+        cache.put(chunk, data);
     }
 
     /** Alle Plugin-Stufen in einem Chunk (fuer die Bedrock-Ansicht). */
@@ -795,10 +915,77 @@ final class WoolSlabs implements Listener, Orphans {
     }
 
     private void untrack(Block b) {
-        long pos = posBits(b);
-        long[] data = load(b.getChunk());
-        long[] next = Arrays.stream(data).filter(p -> posMask(p) != pos).toArray();
-        if (next.length != data.length) save(b.getChunk(), next);
+        if (entryAt(b) != null) {
+            long pos = posBits(b);
+            long[] data = load(b.getChunk());
+            save(b.getChunk(), Arrays.stream(data).filter(p -> posMask(p) != pos).toArray());
+        }
         BedrockView.changed(b);
+    }
+
+    /**
+     * Eintraege je Chunk im Speicher: PersistentDataContainer#get kopiert bei jedem Aufruf das ganze Feld, und
+     * slotAt/materialAt laufen oft (Laden, Abdeckung, Bodeneffekte jeden Tick, Aufraeumen). Geschrieben wird nur
+     * ueber save() (Chunk + hier). Beim Laden eines Chunks wird neu gelesen, entladene Chunks werden regelmaessig
+     * vergessen (ohne ChunkUnloadEvent, das der Mod nicht kennt).
+     */
+    static final class TrackCache {
+        static final class Data {
+            long[] all;
+            private java.util.Map<Long, Long> byPos; // Position (posMask) -> Eintrag, erst bei Bedarf gebaut
+
+            private Long find(long pos, java.util.function.LongUnaryOperator mask) {
+                if (all.length <= 8) { // wenige: einfach durchsuchen
+                    for (long p : all) if (mask.applyAsLong(p) == pos) return p;
+                    return null;
+                }
+                if (byPos == null) {
+                    byPos = new java.util.HashMap<>(all.length * 2);
+                    for (long p : all) byPos.putIfAbsent(mask.applyAsLong(p), p); // wie vorher: erster Treffer zaehlt
+                }
+                return byPos.get(pos);
+            }
+        }
+
+        private final java.util.function.LongUnaryOperator mask;
+        private final java.util.Map<World, java.util.Map<Long, Data>> worlds = new java.util.HashMap<>();
+
+        TrackCache(java.util.function.LongUnaryOperator mask) {
+            this.mask = mask;
+        }
+
+        private static long key(int cx, int cz) {
+            return ((long) cx << 32) | (cz & 0xFFFFFFFFL);
+        }
+
+        Data get(World w, int cx, int cz) {
+            java.util.Map<Long, Data> m = worlds.get(w);
+            return m == null ? null : m.get(key(cx, cz));
+        }
+
+        void put(Chunk c, long[] all) {
+            Data d = worlds.computeIfAbsent(c.getWorld(), k -> new java.util.HashMap<>())
+                    .computeIfAbsent(key(c.getX(), c.getZ()), k -> new Data());
+            d.all = all;
+            d.byPos = null;
+        }
+
+        void forget(Chunk c) {
+            java.util.Map<Long, Data> m = worlds.get(c.getWorld());
+            if (m != null) m.remove(key(c.getX(), c.getZ()));
+        }
+
+        Long find(Data d, long pos) {
+            return d.find(pos, mask);
+        }
+
+        void prune() {
+            List<World> loaded = Bukkit.getWorlds();
+            worlds.entrySet().removeIf(en -> !loaded.contains(en.getKey()));
+            for (var en : worlds.entrySet()) {
+                World w = en.getKey();
+                en.getValue().keySet().removeIf(k -> !w.isChunkLoaded((int) (k >> 32), (int) (long) k));
+            }
+        }
     }
 }

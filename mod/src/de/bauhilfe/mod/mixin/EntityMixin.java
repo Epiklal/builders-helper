@@ -40,6 +40,8 @@ public abstract class EntityMixin implements EntityDuck {
         return bauhilfe$pdc;
     }
 
+    @Override public CompoundTag bauhilfe$pdcOrNull() { return bauhilfe$pdc; }
+    @Override public void bauhilfe$setPdc(CompoundTag pdc) { bauhilfe$pdc = pdc; }
     @Override public Object bauhilfe$wrapper() { return bauhilfe$wrapper; }
     @Override public void bauhilfe$setWrapper(Object w) { bauhilfe$wrapper = w; }
     @Override public boolean bauhilfe$persist() { return !bauhilfe$noPersist; }

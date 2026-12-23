@@ -89,10 +89,12 @@ public final class BauHilfeMod {
             }
         }
         CraftServer s = CraftServer.getOrNull();
-        if (s != null) s.shutdown();
+        if (s != null) s.shutdown(); // speichert auch die Welt-PDC
         enabled = false;
         plugin = null;
         Visibility.clear();
+        Hooks.reset();
+        org.bukkit.craftbukkit.CraftWorld.clear();
         CraftServer.stop();
     }
 

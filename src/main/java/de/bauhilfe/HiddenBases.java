@@ -165,6 +165,9 @@ final class HiddenBases implements Listener {
 
     /** Nachbar geaendert: unsichtbare Basen daneben neu zeichnen (Scheiben passen sonst nicht mehr). */
     private void neighbourChanged(Block changed) {
+        boolean any = false; // meist keine unsichtbare Basis daneben: dann keine Aufgabe einplanen
+        for (BlockFace f : SIDES) if (hidden(changed.getRelative(f).getType())) any = true;
+        if (!any) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
             for (BlockFace f : SIDES) {
                 Block n = changed.getRelative(f);
@@ -176,6 +179,7 @@ final class HiddenBases implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onAnyPlace(BlockPlaceEvent e) {
+        if (e instanceof BuildCheck.Probe) return; // nur ein Test, nichts gesetzt
         neighbourChanged(e.getBlockPlaced());
     }
 
@@ -204,28 +208,42 @@ final class HiddenBases implements Listener {
             }
         }
         if (!any) return;
+        // Chunks mit eigenen Basen (Glas-Stufen) treffen hier bei jedem Laden zu: die Suche ueber alle Bloecke
+        // laeuft deshalb asynchron auf einem Schnappschuss, im Haupt-Thread nur noch die Fundstellen
         ChunkSnapshot snap = c.getChunkSnapshot(false, false, false);
-        int minY = c.getWorld().getMinHeight(), maxY = c.getWorld().getMaxHeight();
-        int n = 0;
-        for (int y = minY; y < maxY; y++) {
-            if (snap.isSectionEmpty((y - minY) >> 4)) {
-                y |= 15;
-                continue;
-            }
-            for (int x = 0; x < 16; x++) {
-                for (int z = 0; z < 16; z++) {
-                    if (hidden(snap.getBlockType(x, y, z)) && fix(c.getBlock(x, y, z))) n++;
+        org.bukkit.World world = c.getWorld();
+        int minY = world.getMinHeight(), maxY = world.getMaxHeight();
+        int cx = c.getX(), cz = c.getZ();
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            List<int[]> found = new ArrayList<>();
+            for (int y = minY; y < maxY; y++) {
+                if (snap.isSectionEmpty((y - minY) >> 4)) {
+                    y |= 15;
+                    continue;
+                }
+                for (int x = 0; x < 16; x++) {
+                    for (int z = 0; z < 16; z++) {
+                        if (hidden(snap.getBlockType(x, y, z))) found.add(new int[]{x, y, z});
+                    }
                 }
             }
-        }
-        if (n > 0) plugin.getLogger().info("Chunk " + c.getX() + "," + c.getZ() + " (" + c.getWorld().getName()
-                + "): " + n + " echte Kupfertreppen/versteinerte Stufen umgestellt (sonst mit Paket unsichtbar)");
+            if (found.isEmpty()) return;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!world.isChunkLoaded(cx, cz)) return;
+                Chunk now = world.getChunkAt(cx, cz);
+                int n = 0;
+                for (int[] p : found) if (fix(now.getBlock(p[0], p[1], p[2]))) n++;
+                if (n > 0) plugin.getLogger().info("Chunk " + cx + "," + cz + " (" + world.getName()
+                        + "): " + n + " echte Kupfertreppen/versteinerte Stufen umgestellt (sonst mit Paket unsichtbar)");
+            });
+        });
     }
 
     // ------------------------------------------------------------------ Setzen, Wachs, Axt
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
+        if (e instanceof BuildCheck.Probe) return;
         Block b = e.getBlockPlaced();
         if (!hidden(b.getType())) return;
         // BauHilfe setzt seine Basis auch ueber dieses Ereignis und merkt sie sich danach -> einen Tick warten

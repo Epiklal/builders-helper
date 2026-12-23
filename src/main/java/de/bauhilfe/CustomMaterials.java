@@ -353,6 +353,26 @@ final class CustomMaterials {
      * ueberall gleichmaessig statt in eine Richtung gestaucht. Aussenflaechen minimal groesser,
      * innen buendig, damit nichts flackert.
      */
+    /** Ein einziges Block-Display ueber den ganzen Kasten (Textur gestaucht), Aussenflaechen e groesser. */
+    static void spawnBox(org.bukkit.block.Block b, BlockData look, Material glow, float x0, float y0, float z0,
+                         float x1, float y1, float z1, java.util.function.Consumer<org.bukkit.entity.BlockDisplay> tag) {
+        spawnBox(b, look, glow, x0, y0, z0, x1, y1, z1, 0.005f, tag);
+    }
+
+    static void spawnBox(org.bukkit.block.Block b, BlockData look, Material glow, float x0, float y0, float z0,
+                         float x1, float y1, float z1, float e, java.util.function.Consumer<org.bukkit.entity.BlockDisplay> tag) {
+        org.joml.Matrix4f m = new org.joml.Matrix4f().translate(x0 - e, y0 - e, z0 - e)
+                .scale(x1 - x0 + 2 * e, y1 - y0 + 2 * e, z1 - z0 + 2 * e);
+        b.getWorld().spawn(b.getLocation(), org.bukkit.entity.BlockDisplay.class, d -> {
+            d.setBlock(look);
+            d.setTransformationMatrix(m);
+            d.setPersistent(true);
+            d.addScoreboardTag("bauhilfe");
+            if (glow != null) applyGlow(d, glow);
+            tag.accept(d);
+        });
+    }
+
     static void spawnCubes(org.bukkit.block.Block b, BlockData look, Material glow, float x0, float y0, float z0,
                            float x1, float y1, float z1, java.util.function.Consumer<org.bukkit.entity.BlockDisplay> tag) {
         spawnCubes(b, look, glow, x0, y0, z0, x1, y1, z1, null, tag);

@@ -5,6 +5,9 @@ import net.minecraft.nbt.CompoundTag;
 /** Zusatzfelder auf jeder Vanilla-Entity (per Mixin). */
 public interface EntityDuck {
     CompoundTag bauhilfe$pdc();
+    /** Roh-Tag ohne Anlegen (null = leer). */
+    CompoundTag bauhilfe$pdcOrNull();
+    void bauhilfe$setPdc(CompoundTag pdc);
     Object bauhilfe$wrapper();
     void bauhilfe$setWrapper(Object wrapper);
     boolean bauhilfe$persist();

@@ -31,15 +31,18 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -82,6 +85,10 @@ final class WoolStairs implements Listener, Orphans {
     private final NamespacedKey displayKey;
     private final Set<NamespacedKey> recipeKeys = new HashSet<>();
     private final Set<Block> pendingRebuild = new HashSet<>();
+    private final Set<Block> forcedRebuild = new HashSet<>();
+    /** Gezeichnete Form je Treppe (siehe stateOf): Physik-Ereignisse ohne Formaenderung zeichnen nichts neu. */
+    private final java.util.Map<Block, Integer> drawn = new java.util.HashMap<>();
+    private final NamespacedKey shapeKey;
     private boolean rebuildScheduled;
     private boolean selfPlacing;
 
@@ -93,7 +100,12 @@ final class WoolStairs implements Listener, Orphans {
         this.storeKeyV2 = plugin.key("custom_stairs_v2");
         this.legacyStoreKey = plugin.key("wool_stairs_blocks");
         this.displayKey = plugin.key("wool_stairs_display");
+        this.shapeKey = plugin.key("treppe_form");
         registerRecipes();
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            cache.prune();
+            drawn.keySet().removeIf(b -> !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4));
+        }, 600L, 600L);
     }
 
     // ------------------------------------------------------------------ Item + Rezepte
@@ -140,6 +152,17 @@ final class WoolStairs implements Listener, Orphans {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         e.getPlayer().discoverRecipes(recipeKeys);
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        lastPlaceTick.remove(e.getPlayer().getUniqueId());
+    }
+
+    /** Werfer wuerden das Item als echten Block benutzen (Shulkerkiste setzen, TNT zuenden ...). */
+    @EventHandler(ignoreCancelled = true)
+    public void onDispense(BlockDispenseEvent e) {
+        if (e.getBlock().getType() == Material.DISPENSER && materialOf(e.getItem()) != null) e.setCancelled(true);
     }
 
     @EventHandler
@@ -192,6 +215,11 @@ final class WoolStairs implements Listener, Orphans {
         Player player = e.getPlayer();
         Block clicked = e.getClickedBlock();
         if (clicked == null) return;
+        if (!player.isSneaking() && materialOf(item) != null
+                && (clicked.getType() == Material.RESPAWN_ANCHOR || clicked.getType() == Material.COMPOSTER)) {
+            e.setCancelled(true); // Ankerladen/Kompost wuerden die Treppe als ganzen Block verbrauchen
+            return;
+        }
         if (clicked.getType().isInteractable() && !player.isSneaking()) return;
 
         e.setCancelled(true); // nie den ganzen Block setzen lassen
@@ -288,6 +316,10 @@ final class WoolStairs implements Listener, Orphans {
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
     public void onVanillaPlace(BlockPlaceEvent e) {
         if (e instanceof BuildCheck.Probe) return; // nur ein Bau-Test, nichts wird gesetzt
+        // Vorher keine Treppe an der Stelle -> alter Eintrag (Block ohne Abbau weg, z.B. Wither, /fill) ist ungueltig
+        if (!selfPlacing && !Tag.STAIRS.isTagged(e.getBlockReplacedState().getType()) && entryAt(e.getBlockPlaced()) != null) {
+            untrack(e.getBlockPlaced());
+        }
         if (!selfPlacing && (materialOf(e.getItemInHand()) != null
                 || CustomMaterials.vanillaWool(e.getBlockPlaced().getType(), true) != null)) e.setCancelled(true);
     }
@@ -375,25 +407,36 @@ final class WoolStairs implements Listener, Orphans {
     /** Neu zeichnen, z.B. weil sich der Block darueber geaendert hat (Gras -> Erde). */
     void refresh(Block b) {
         Material m = materialAt(b);
-        if (m != null && CustomMaterials.grassLike(m)) scheduleRebuild(b);
+        if (m != null && CustomMaterials.grassLike(m)) scheduleRebuild(b, true);
     }
 
     /** Neu zeichnen (z.B. Nachbarblock geaendert: Abdeckung unter Glas). */
     void redraw(Block b) {
-        if (materialAt(b) != null) scheduleRebuild(b);
+        if (materialAt(b) != null) scheduleRebuild(b, true);
     }
 
     private void scheduleRebuild(Block b) {
+        scheduleRebuild(b, false);
+    }
+
+    /** force = auch bei gleicher Form neu zeichnen (Nachbarn/Gras); sonst nur, wenn sich die Form geaendert hat. */
+    private void scheduleRebuild(Block b, boolean force) {
         pendingRebuild.add(b);
+        if (force) forcedRebuild.add(b);
         if (rebuildScheduled) return;
         rebuildScheduled = true;
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             rebuildScheduled = false;
             List<Block> todo = new ArrayList<>(pendingRebuild);
+            Set<Block> forced = new HashSet<>(forcedRebuild);
             pendingRebuild.clear();
+            forcedRebuild.clear();
             for (Block x : todo) {
                 Material m = materialAt(x);
                 if (m == null) continue;
+                Integer was = drawn.get(x);
+                // Form gleich und Anzeige noch da (nicht per /kill o.ae. weg): nichts zu tun
+                if (!forced.contains(x) && was != null && was == stateOf(x) && hasDisplay(x)) continue;
                 removeDisplays(x);
                 spawnDisplays(x, m);
                 BedrockView.changed(x); // Treppenform kann sich geaendert haben
@@ -402,8 +445,22 @@ final class WoolStairs implements Listener, Orphans {
     }
 
     /** Material genau auf die echte Form der Treppe legen (Kaesten direkt vom Server). */
+    /** Version der Treppen-Anzeige + Ausrichtung/Haelfte/Form der echten Treppe (beim Zeichnen am Display gemerkt). */
+    private static final int STATE_VERSION = 2; // 2: zwei bis drei Entities pro Treppe (PackModels.spawnSingle)
+
+    private static int stateOf(Block b) {
+        if (!(b.getBlockData() instanceof Stairs st)) return -1;
+        return (STATE_VERSION << 10) | (st.getFacing().ordinal() << 4) | (st.getHalf().ordinal() << 3) | st.getShape().ordinal();
+    }
+
     private void spawnDisplays(Block b, Material mat) {
         if (!(b.getBlockData() instanceof Stairs)) return;
+        int state = stateOf(b);
+        drawn.put(b, state);
+        java.util.function.Consumer<org.bukkit.entity.Display> mark = d -> {
+            d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
+            d.getPersistentDataContainer().set(shapeKey, PersistentDataType.INTEGER, state);
+        };
         BlockData look = mat.createBlockData();
         Location loc = b.getLocation();
         List<float[]> boxes = new ArrayList<>();
@@ -420,21 +477,37 @@ final class WoolStairs implements Listener, Orphans {
             x1 = Math.round(x1 * 2) / 2f; y1 = Math.round(y1 * 2) / 2f; z1 = Math.round(z1 * 2) / 2f;
             boxes.add(new float[]{x0, y0, z0, x1, y1, z1});
         }
+        if (CustomMaterials.vanillaBase(mat)) {
+            // Wolle/Beton ab 26.3: echte Vanilla-Treppe, Displays nur als Huelle fuer alte Clients
+            for (float[] q : boxes) {
+                CustomMaterials.spawnBox(b, look, mat, q[0], q[1], q[2], q[3], q[4], q[5], d -> {
+                    mark.accept(d);
+                    OldClients.hullOnly(d);
+                });
+            }
+            return;
+        }
+        if (PackModels.single(mat)) {
+            Material single = PackModels.singleLook(b, mat, (Stairs) b.getBlockData());
+            if (single != null) {
+                spawnSingle(b, (Stairs) b.getBlockData(), single, mark);
+                return;
+            }
+        }
         boolean see = CustomMaterials.seeThrough(mat);
         Material noPack = CustomMaterials.noPackLook(mat);
         boolean model = PackModels.has(mat);
         if (model) {
             int mask = 0;
             for (float[] q : boxes) mask |= PackModels.maskOf(q[0], q[1], q[2], q[3], q[4], q[5]);
-            PackModels.spawnShape(b, mat, PackModels.stairsKey((Stairs) b.getBlockData()), mask, mask,
-                    d -> d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1));
+            PackModels.spawnShape(b, mat, PackModels.stairsKey((Stairs) b.getBlockData()), mask, mask, mark);
         }
-        if (see) HiddenBases.spawnCaps(b, d -> d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1));
+        if (see) HiddenBases.spawnCaps(b, mark);
         for (float[] q : boxes) {
             if (!(model && see && noPack != null)) {
                 CustomMaterials.spawnCubes(b, look, mat, q[0], q[1], q[2], q[3], q[4], q[5],
                         (cx, top, cz) -> CustomMaterials.insideAny(boxes, cx, top, cz), d -> {
-                    d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
+                    mark.accept(d);
                     if (CustomMaterials.vanillaBase(mat)) OldClients.hullOnly(d);
                     if (model) Paket.noPackOnly(d);
                     else if (see && noPack != null) Paket.packOnly(d);
@@ -443,11 +516,31 @@ final class WoolStairs implements Listener, Orphans {
             if (!see) continue;
             // Ohne Texturpaket ist die Basis sichtbar: Glas -> Beton in Glasfarbe, sonst Kern in der frueheren Holzfarbe
             BlockData other = (noPack != null ? noPack : CustomMaterials.noPackCore(mat)).createBlockData();
-            CustomMaterials.spawnCubes(b, other, null, q[0], q[1], q[2], q[3], q[4], q[5],
-                    (cx, top, cz) -> CustomMaterials.insideAny(boxes, cx, top, cz), noPack != null ? 0.005f : 0.0025f, d -> {
-                d.getPersistentDataContainer().set(displayKey, PersistentDataType.BYTE, (byte) 1);
+            CustomMaterials.spawnBox(b, other, null, q[0], q[1], q[2], q[3], q[4], q[5], noPack != null ? 0.005f : 0.0025f, d -> {
+                mark.accept(d);
                 Paket.noPackOnly(d);
             });
+        }
+    }
+
+    /**
+     * Treppe mit 2-3 Entities: die Stufen-Haelfte zeigt mit Paket die ganze Treppe, ohne Paket einen flachen Block;
+     * die Kaesten der oberen (bzw. unteren) Stufe sind nur ohne Paket sichtbar (Paket: leeres Modell).
+     */
+    private static void spawnSingle(Block b, Stairs s, Material mat, java.util.function.Consumer<org.bukkit.entity.Display> mark) {
+        boolean topHalf = s.getHalf() == org.bukkit.block.data.Bisected.Half.TOP;
+        float sy = topHalf ? 0.5f : 0f;
+        PackModels.spawnSingle(b, mat, PackModels.stairsKey(s), 0f, sy, 0f, 1f, sy + 0.5f, 1f, mark);
+        int cells = PackModels.stairCells(s), stepY = topHalf ? 0 : 1;
+        boolean[][] q = new boolean[2][2];
+        for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) q[x][z] = (cells & PackModels.bit(x, stepY, z)) != 0;
+        List<int[]> rects = new ArrayList<>(); // x0, z0, x1, z1 in halben Bloecken
+        for (int z = 0; z < 2; z++) if (q[0][z] && q[1][z]) { rects.add(new int[]{0, z, 2, z + 1}); q[0][z] = q[1][z] = false; }
+        for (int x = 0; x < 2; x++) if (q[x][0] && q[x][1]) { rects.add(new int[]{x, 0, x + 1, 2}); q[x][0] = q[x][1] = false; }
+        for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) if (q[x][z]) rects.add(new int[]{x, z, x + 1, z + 1});
+        float y0 = stepY * 0.5f;
+        for (int[] r : rects) {
+            PackModels.spawnSingle(b, mat, "0", r[0] / 2f, y0, r[1] / 2f, r[2] / 2f, y0 + 0.5f, r[3] / 2f, mark);
         }
     }
 
@@ -473,7 +566,17 @@ final class WoolStairs implements Listener, Orphans {
         removeDisplays(b);
     }
 
+    private boolean hasDisplay(Block b) {
+        for (Entity en : b.getWorld().getNearbyEntities(BoundingBox.of(b).expand(0.1),
+                en -> en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey))) {
+            Location l = en.getLocation();
+            if (l.getBlockX() == b.getX() && l.getBlockY() == b.getY() && l.getBlockZ() == b.getZ()) return true;
+        }
+        return false;
+    }
+
     private void removeDisplays(Block b) {
+        drawn.remove(b);
         for (Entity en : b.getWorld().getNearbyEntities(BoundingBox.of(b).expand(0.1),
                 en -> en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey))) {
             Location l = en.getLocation();
@@ -507,12 +610,12 @@ final class WoolStairs implements Listener, Orphans {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
-        explode(e.blockList(), e.getYield());
+        if (WoolSlabs.destroys(e.getExplosionResult())) explode(e.blockList(), e.getYield());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
-        explode(e.blockList(), e.getYield());
+        if (WoolSlabs.destroys(e.getExplosionResult())) explode(e.blockList(), e.getYield());
     }
 
     private void explode(List<Block> blocks, float yield) {
@@ -520,6 +623,7 @@ final class WoolStairs implements Listener, Orphans {
             Material m = materialAt(b);
             if (m == null) continue;
             blocks.remove(b);
+            if (WoolSlabs.blastProof(m)) continue; // Obsidian & Co. halten das aus
             CustomMaterials.removeLight(b, m, isTop(b));
             untrack(b);
             removeDisplays(b);
@@ -533,14 +637,34 @@ final class WoolStairs implements Listener, Orphans {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBurn(BlockBurnEvent e) {
         Material m = materialAt(e.getBlock());
+        if (m != null && !m.isFlammable()) e.setCancelled(true);
+    }
+
+    /** Erst aufraeumen, wenn feststeht, dass der Block abbrennt (ein anderes Plugin koennte noch abbrechen). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBurned(BlockBurnEvent e) {
+        Material m = materialAt(e.getBlock());
         if (m == null) return;
-        if (!m.isFlammable()) {
-            e.setCancelled(true);
-            return;
-        }
         CustomMaterials.removeLight(e.getBlock(), m, isTop(e.getBlock()));
         untrack(e.getBlock());
         removeDisplays(e.getBlock());
+    }
+
+    /** Wither & Co. zerstoeren Bloecke ohne Abbau-Ereignis: sonst droppt die Basis-Treppe und der Eintrag bleibt. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onEntityChange(EntityChangeBlockEvent e) {
+        if (!e.getBlockData().getMaterial().isAir()) return;
+        Block b = e.getBlock();
+        Material m = materialAt(b);
+        if (m == null) return;
+        e.setCancelled(true); // selbst abbauen
+        if (m == Material.REINFORCED_DEEPSLATE || m.getHardness() < 0) return; // haelt der Wither aus
+        boolean wet = b.getBlockData() instanceof org.bukkit.block.data.Waterlogged w && w.isWaterlogged();
+        CustomMaterials.removeLight(b, m, isTop(b));
+        untrack(b);
+        removeDisplays(b);
+        b.setType(wet ? Material.WATER : Material.AIR);
+        b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.25, 0.5), item(m, 1));
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -557,6 +681,7 @@ final class WoolStairs implements Listener, Orphans {
 
     @EventHandler
     public void onChunkLoad(ChunkLoadEvent e) {
+        cache.forget(e.getChunk()); // frisch aus dem Chunk lesen
         loadChunk(e.getChunk());
     }
 
@@ -589,16 +714,56 @@ final class WoolStairs implements Listener, Orphans {
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
         loadEntities(e.getEntities());
+        respawnMissing(e.getChunk(), e.getEntities());
     }
 
-    /** Auch beim Plugin-Start fuer schon geladene Entities aufgerufen. */
+    /**
+     * Auch beim Plugin-Start fuer schon geladene Entities aufgerufen. Neu gezeichnet wird nur, was nicht mehr passt:
+     * Form der echten Treppe anders als gezeichnet, alte Anzeige (ohne gemerkte Form) oder veraltetes Paket-Modell.
+     */
     void loadEntities(List<Entity> entities) {
+        java.util.Map<Block, Boolean> ok = new java.util.HashMap<>();
+        Set<Block> withModel = new HashSet<>();
         for (Entity en : entities) {
             if (!(en instanceof org.bukkit.entity.Display) || !en.getPersistentDataContainer().has(displayKey)) continue;
             Block b = en.getLocation().getBlock();
-            if (materialAt(b) == null) en.remove();
-            else scheduleRebuild(b); // beim Laden immer frisch an die echte Form anpassen
+            if (materialAt(b) == null) {
+                en.remove();
+                continue;
+            }
+            int state = en.getPersistentDataContainer().getOrDefault(shapeKey, PersistentDataType.INTEGER, -1);
+            boolean good = state == stateOf(b);
+            if (en instanceof org.bukkit.entity.ItemDisplay) {
+                withModel.add(b);
+                if (!PackModels.isCurrent(en)) good = false;
+            }
+            ok.merge(b, good, Boolean::logicalAnd);
         }
+        for (var en : ok.entrySet()) {
+            Block b = en.getKey();
+            // Paket-Modell da, wo eins hingehoert (und keins, wo keins mehr hingehoert)
+            if (en.getValue() && withModel.contains(b) == PackModels.has(materialAt(b))) drawn.put(b, stateOf(b));
+            else scheduleRebuild(b, true);
+        }
+    }
+
+    /** Eingetragene Treppen ganz ohne Anzeige (Absturz zwischen Chunk- und Entity-Speichern, /kill) neu zeichnen. */
+    private void respawnMissing(Chunk chunk, List<Entity> entities) {
+        Set<Block> seen = new HashSet<>();
+        for (Entity en : entities) {
+            if (en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey)) seen.add(en.getLocation().getBlock());
+        }
+        World w = chunk.getWorld();
+        int cx = chunk.getX(), cz = chunk.getZ();
+        if (w.isChunkLoaded(cx, cz) && load(chunk).length == 0) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!w.isChunkLoaded(cx, cz)) return;
+            Chunk c = w.getChunkAt(cx, cz);
+            for (long p : load(c)) {
+                Block b = blockOf(c, p);
+                if (!seen.contains(b) && materialAt(b) != null) scheduleRebuild(b, true);
+            }
+        });
     }
 
     // ------------------------------------------------------------------ Speicher im Chunk
@@ -623,13 +788,27 @@ final class WoolStairs implements Listener, Orphans {
         return chunk.getBlock((int) (p & 15), (int) (p >> 32), (int) ((p >> 4) & 15));
     }
 
+    /** Material der Plugin-Treppe; der Block muss noch die passende Basis sein (siehe WoolSlabs#slotAt). */
     Material materialAt(Block b) {
-        if (!Tag.STAIRS.isTagged(b.getType())) return null;
-        long pos = posBits(b);
-        for (long p : load(b.getChunk())) {
-            if (posMask(p) == pos) return matOf(p);
+        Material t = b.getType();
+        if (!Tag.STAIRS.isTagged(t)) return null;
+        Long p = entryAt(b);
+        if (p == null) return null;
+        Material m = matOf(p);
+        if (m == null || (t != CustomMaterials.baseStairs(m) && t != CustomMaterials.legacyBaseStairs(m)
+                && t != CustomMaterials.HIDDEN_STAIRS)) return null;
+        return m;
+    }
+
+    /** Roher Eintrag an dieser Stelle (ohne Pruefung des Blocks), sonst null. */
+    private Long entryAt(Block b) {
+        WoolSlabs.TrackCache.Data d = cache.get(b.getWorld(), b.getX() >> 4, b.getZ() >> 4);
+        if (d == null) {
+            load(b.getChunk());
+            d = cache.get(b.getWorld(), b.getX() >> 4, b.getZ() >> 4);
+            if (d == null) return null;
         }
-        return null;
+        return cache.find(d, posBits(b));
     }
 
     private void migrateLegacyWool(Chunk chunk) {
@@ -647,7 +826,18 @@ final class WoolStairs implements Listener, Orphans {
         pdc.remove(legacyStoreKey);
     }
 
+    private final WoolSlabs.TrackCache cache = new WoolSlabs.TrackCache(WoolStairs::posMask);
+
+    /** Eintraege des Chunks. Nicht veraendern (liegt so im Zwischenspeicher)! */
     private long[] load(Chunk chunk) {
+        WoolSlabs.TrackCache.Data d = cache.get(chunk.getWorld(), chunk.getX(), chunk.getZ());
+        if (d != null) return d.all;
+        long[] data = read(chunk);
+        cache.put(chunk, data);
+        return data;
+    }
+
+    private long[] read(Chunk chunk) {
         PersistentDataContainer pdc = chunk.getPersistentDataContainer();
         long[] data = pdc.get(storeKeyV2, PersistentDataType.LONG_ARRAY);
         if (data != null) return data;
@@ -665,6 +855,7 @@ final class WoolStairs implements Listener, Orphans {
 
     private void save(Chunk chunk, long[] data) {
         chunk.getPersistentDataContainer().set(storeKeyV2, PersistentDataType.LONG_ARRAY, data);
+        cache.put(chunk, data);
     }
 
     /** Alle Plugin-Treppen in einem Chunk (fuer die Bedrock-Ansicht). */
@@ -685,10 +876,11 @@ final class WoolStairs implements Listener, Orphans {
     }
 
     private void untrack(Block b) {
-        long pos = posBits(b);
-        long[] data = load(b.getChunk());
-        long[] next = Arrays.stream(data).filter(p -> posMask(p) != pos).toArray();
-        if (next.length != data.length) save(b.getChunk(), next);
+        if (entryAt(b) != null) {
+            long pos = posBits(b);
+            long[] data = load(b.getChunk());
+            save(b.getChunk(), Arrays.stream(data).filter(p -> posMask(p) != pos).toArray());
+        }
         BedrockView.changed(b);
     }
 }

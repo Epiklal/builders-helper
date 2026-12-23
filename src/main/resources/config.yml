@@ -10,10 +10,13 @@ bridge:
   max-parts-per-chunk: 800
 
 resource-pack:
-  # Download URL of the Builder's Helper resource pack (zip). Empty = no pack: slabs/stairs are drawn with small cubes,
-  # glass slabs are shown as concrete in the glass colour.
-  url: ""
-  # SHA-1 of the zip (40 hex characters).
+  # Download URL of the Builder's Helper resource pack (zip).
+  # "auto" = the pack from the GitHub release of this version (github.com/Epiklal/builders-helper/releases),
+  #          sha1 is taken from the jar.
+  # Empty = no pack: slabs/stairs show the block texture squeezed to their height, glass slabs are shown as concrete in the glass colour.
+  # Your own link (for example your own web server) needs the matching sha1 below.
+  url: "auto"
+  # SHA-1 of the zip (40 hex characters). Not needed with "auto".
   sha1: ""
   # true = players who decline the pack are kicked.
   required: false

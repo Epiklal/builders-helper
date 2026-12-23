@@ -32,6 +32,8 @@ final class PackModels {
     private static final Set<Material> SHAPES = EnumSet.noneOf(Material.class);
     /** Drehung des Blockzustands (x, y in Grad), mit der das Modell gezeichnet wird (z.B. Fass liegt). */
     private static final java.util.Map<Material, int[]> ROTATION = new java.util.EnumMap<>(Material.class);
+    /** Gestrecktes Modell im Paket (eine Entity fuer Spieler mit und ohne Paket, siehe spawnSingle). */
+    private static final Set<Material> SINGLE = EnumSet.noneOf(Material.class);
 
     private PackModels() {
     }
@@ -50,6 +52,7 @@ final class PackModels {
         WITH_MODEL.clear();
         SHAPES.clear();
         ROTATION.clear();
+        SINGLE.clear();
         try (InputStream in = plugin.getResource("paket-modelle.txt")) {
             if (in == null) return;
             BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
@@ -62,6 +65,7 @@ final class PackModels {
                 if (org.bukkit.Tag.SLABS.isTagged(m) || org.bukkit.Tag.STAIRS.isTagged(m)) SHAPES.add(m);
                 else WITH_MODEL.add(m);
                 if (p.length >= 3) ROTATION.put(m, new int[]{Integer.parseInt(p[1]), Integer.parseInt(p[2])});
+                if (p.length >= 4 && p[3].equals("1") && m.isItem()) SINGLE.add(m);
             }
         } catch (java.io.IOException ex) {
             plugin.getLogger().warning("paket-modelle.txt nicht lesbar: " + ex);
@@ -78,6 +82,71 @@ final class PackModels {
     /** Modell vorhanden, auch fuer Wolle/Beton (hochkant und in Zellen gibt es dafuer keine Vanilla-Bloecke). */
     static boolean hasAny(Material m) {
         return m != null && WITH_MODEL.contains(m);
+    }
+
+    /**
+     * Eine Entity statt Modell + Wuerfel: das Display zeigt den Block-Gegenstand, gestaucht auf die Form (ohne Paket
+     * ein flacher Block), mit Paket das echte Modell. Nicht bei durchsichtigen Materialien (dort sieht man ohne Paket
+     * die Basis, eigene Darstellung) und nicht bei Lampen (wechseln die Anzeige).
+     */
+    static boolean single(Material m) {
+        return SINGLE.contains(m) && !CustomMaterials.seeThrough(m) && !CustomMaterials.vanillaBase(m);
+    }
+
+    /** Wie in paket/modelle.py: Aussenflaechen 0,005 groesser, damit ohne Paket die Basis darunter verdeckt ist. */
+    static final float SINGLE_E = 0.005f;
+
+    /**
+     * Display fuer Stufen-Haelfte (key "d"/"u"/Treppe) oder fuer einen Kasten ohne Paket-Modell (key "0").
+     * Kasten in Blockkoordinaten; das Paket-Modell "x"+key ist in paket/modelle.py passend vorgestreckt.
+     */
+    static ItemDisplay spawnSingle(Block b, Material look, String key, float x0, float y0, float z0, float x1, float y1,
+                                   float z1, Consumer<Display> tag) {
+        ItemStack item = new ItemStack(look);
+        ItemMeta meta = item.getItemMeta();
+        CustomModelDataComponent cmd = meta.getCustomModelDataComponent();
+        cmd.setStrings(List.of("x" + key));
+        meta.setCustomModelDataComponent(cmd);
+        item.setItemMeta(meta);
+        float e = SINGLE_E;
+        org.joml.Vector3f scale = new org.joml.Vector3f(x1 - x0 + 2 * e, y1 - y0 + 2 * e, z1 - z0 + 2 * e);
+        org.joml.Vector3f shift = new org.joml.Vector3f((x0 + x1) / 2 - 0.5f, (y0 + y1) / 2 - 0.5f, (z0 + z1) / 2 - 0.5f);
+        return b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, d -> {
+            d.setItemStack(item);
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            d.setTransformation(new org.bukkit.util.Transformation(shift, new org.joml.Quaternionf(), scale, rotation(look)));
+            d.setPersistent(true);
+            d.addScoreboardTag("bauhilfe");
+            CustomMaterials.applyGlow(d, look);
+            d.getPersistentDataContainer().set(versionKey, org.bukkit.persistence.PersistentDataType.INTEGER, VERSION);
+            tag.accept(d);
+        });
+    }
+
+    /**
+     * Gras & Co. als Ganzes: Erde, wenn die ganze Oberseite verdeckt ist, Gras, wenn keins der Viertel verdeckt ist,
+     * null bei gemischt (dann zwei Teilmodelle ueber spawnShape).
+     */
+    static Material singleLook(Block b, Material m, boolean top) {
+        if (!CustomMaterials.grassLike(m) || !top) return m;
+        int covered = 0;
+        for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) if (CustomMaterials.coveredFromAbove(b, x * 0.5f, 1f, z * 0.5f)) covered++;
+        if (covered == 0) return m;
+        Material soil = CustomMaterials.soilOf(m);
+        return covered == 4 && single(soil) ? soil : null;
+    }
+
+    /** Wie singleLook fuer Stufen: Gras-Treppe ganz frei -> Gras, alle Oberseiten bedeckt -> Erde, sonst null. */
+    static Material singleLook(Block b, Material m, org.bukkit.block.data.type.Stairs s) {
+        if (!CustomMaterials.grassLike(m)) return m;
+        int cells = stairCells(s), cols = 0, covered = 0;
+        for (int x = 0; x < 2; x++) for (int z = 0; z < 2; z++) {
+            cols++;
+            if ((cells & bit(x, 1, z)) != 0 && CustomMaterials.coveredFromAbove(b, x * 0.5f, 1f, z * 0.5f)) covered++;
+        }
+        if (covered == 0) return m;
+        Material soil = CustomMaterials.soilOf(m);
+        return covered == cols && single(soil) ? soil : null;
     }
 
     /** Normale Stufe/Treppe mit Modell im Paket? */

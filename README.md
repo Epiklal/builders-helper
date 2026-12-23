@@ -2,6 +2,13 @@
 
 Builder's Helper is a Paper plugin and a server-side mod for Fabric, NeoForge and Forge. It adds slabs and stairs for every full block that has none in vanilla (wool, logs, dirt, grass, ores, glass and about 360 more), plus vertical stairs, diagonal fences, rope bridges, wall lanterns and sitting on slabs. Players don't need a mod. An optional resource pack gives the slabs and stairs real block models.
 
+![Wool, log, ore, glass and gold slabs and stairs](docs/images/slabs-and-stairs.jpg)
+
+| | |
+|---|---|
+| ![Vertical stairs](docs/images/vertical-stairs.jpg) | ![Rope bridge between two stone pillars](docs/images/rope-bridge.jpg) |
+| ![Fence with diagonal pieces](docs/images/diagonal-fences.jpg) | |
+
 ## Requirements (plugin)
 
 For the mod see [Fabric, NeoForge and Forge](#fabric-neoforge-and-forge).
@@ -18,9 +25,9 @@ Optional:
 ## Installation
 
 1. Put `BuildersHelper-<version>.jar` into `plugins/` and restart the server.
-2. Optional, for real models: upload `buildershelper-pack.zip` somewhere with a direct download link (for example as a GitHub release file). Enter the link as `resource-pack.url` and the SHA-1 of the zip (`sha1sum buildershelper-pack.zip`) as `resource-pack.sha1` in `plugins/BuildersHelper/config.yml`.
+2. That's it. The resource pack with the real models is offered to players on join. By default (`resource-pack.url: "auto"`) it is downloaded from the GitHub release of your plugin version, and the checksum is already in the jar.
 
-   Then run `/bh pack` in the console or restart. Players who decline the pack still see the slabs, drawn from small cubes.
+   To host the pack yourself, put the link as `resource-pack.url` and the SHA-1 of the zip (`sha1sum buildershelper-pack.zip`) as `resource-pack.sha1` in `plugins/BuildersHelper/config.yml`. An empty `url` switches the pack off. After a change, run `/bh pack` or restart. Players who decline the pack still see the slabs, with the block texture squeezed to slab height.
 
 ## Fabric, NeoForge and Forge
 
@@ -73,7 +80,7 @@ Every player can switch lanterns, fences and sitting off for themselves: `/bh la
 | Key | Default | Meaning |
 |---|---|---|
 | `bridge.max-parts-per-chunk` | 800 | Limit for bridge parts per chunk, 0 = no limit. A bridge 64 long and 5 wide has about 2000 parts over 4 to 6 chunks. |
-| `resource-pack.url` / `sha1` / `required` | empty / empty / false | See installation |
+| `resource-pack.url` / `sha1` / `required` | auto / empty / false | See installation. `required: true` kicks players who decline the pack. |
 | `hidden-bases.convert-real-blocks` | true | See below |
 | `debug` | false | Console test commands, only for development |
 
@@ -84,6 +91,37 @@ Builder's Helper places petrified oak slabs and waxed oxidized cut copper stairs
 The slab you place is a vanilla slab or stair with the right shape and collision. Builder's Helper draws the real material on top with display entities and stores which material belongs where in the chunk, so it survives restarts. Mining speed, the needed tool, drops and picking (middle click) follow the real material. Slime slabs bounce, ice slabs are slippery, soul sand and honey slabs slow you down.
 
 Before Builder's Helper builds something itself (a bridge, a diagonal fence piece, the second half in a mixed block), it fires a test block place event, so protection plugins can deny it like a normal block.
+
+## Performance
+
+Every slab and stair is drawn with display entities: a slab has 1, a stair 2 or 3, a glass slab 2. Redstone lamps, copper bulbs, barrels and grass that is only partly covered need more. Players with the resource pack see the exact model, players without it see the same entity as a flattened block. These entities cost the server time every tick, whether players use the pack or not.
+
+Measured on Paper 26.3 with an AMD Ryzen 9 5950X:
+
+| Situation | Server time per tick |
+|---|---|
+| 16,384 slabs of 10 materials in loaded chunks, no player nearby | about 9 ms |
+| The same slabs, one player standing in the middle | about 21 ms |
+| 2048 stairs and 2048 slabs, one player in the area | 4 to 5 ms |
+| Same area, the tick in which a player arrives | one tick of 110 to 320 ms |
+
+On the client, a laptop with an Intel Core i5-5300U and its built-in graphics (HD 5500) showed about 24 FPS with the resource pack and 26 FPS without it, looking over the 16,384 slabs.
+
+Most of the server time is Minecraft itself ticking the entities and sending them to players, and every player near a large build adds to it. A server has 50 ms per tick. On Paper, a smaller `entity-tracking-range.display` in `spigot.yml` (default 128 blocks) lowers the cost per player.
+
+## Known limitations
+
+- WorldEdit, `/fill`, `/setblock` and other plugins change blocks without Builder's Helper noticing. Displays can be left behind; `/bh cleanup` removes them. WorldEdit copies only the invisible base blocks, not the material on top.
+- Players without the resource pack see slabs and stairs with the block texture squeezed to half height (the sides look squashed), and glass slabs as concrete in the glass colour.
+- `/kill @e` doesn't remove Builder's Helper parts; they are put back in the next tick.
+- Mod: protection mods are not asked before Builder's Helper builds something itself (bridges, diagonal fence pieces). On Paper they are.
+- Not tested: Quilt, singleplayer, the mod together with ViaVersion or Geyser, and the Fabric Permissions API with LuckPerms.
+
+## Bug reports
+
+Bugs and ideas are welcome in the [issue tracker](https://github.com/Epiklal/builders-helper/issues). Please include the server software and version, the Builder's Helper version, and whether the resource pack was loaded.
+
+Pull requests are not accepted: the license doesn't allow changed versions, so I can't take in code from others.
 
 ## License
 

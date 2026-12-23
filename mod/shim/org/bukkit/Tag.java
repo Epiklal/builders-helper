@@ -38,7 +38,7 @@ public interface Tag<T extends Keyed> extends Keyed {
             Set<Material> out = new LinkedHashSet<>();
             for (Holder<Block> h : BuiltInRegistries.BLOCK.getTagOrEmpty(key)) {
                 Material m = Material.of(h.value());
-                if (m != null) out.add(m);
+                if (m != null && m != Material.UNKNOWN_MODDED) out.add(m);
             }
             return out;
         }

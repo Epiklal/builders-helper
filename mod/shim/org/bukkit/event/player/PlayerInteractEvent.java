@@ -30,7 +30,8 @@ public class PlayerInteractEvent extends Event implements Cancellable {
         this.blockFace = face;
         this.hand = hand;
         this.clickedPosition = clickedPosition;
-        if (clickedBlock == null || clickedBlock.getType().isAir()) useBlock = Result.DENY;
+        Material type = clickedBlock == null ? null : clickedBlock.getType();
+        if (type == null || type.isAir()) useBlock = Result.DENY;
     }
 
     public Player getPlayer() { return player; }

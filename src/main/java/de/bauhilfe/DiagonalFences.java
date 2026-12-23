@@ -165,6 +165,8 @@ final class DiagonalFences implements Listener, Orphans {
                 continue;
             }
             if (hasLink(q, other)) continue;
+            // Die Diagonale reicht in beide Ecken und bis zum anderen Pfosten -> dort muss der Spieler auch bauen duerfen
+            if (!BuildCheck.canBuildAll(e.getPlayer(), List.of(other, cornerA, cornerB), e.getItemInHand())) continue;
             createLink(q, other);
         }
     }
@@ -496,8 +498,13 @@ final class DiagonalFences implements Listener, Orphans {
      */
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
+        loadEntities(e.getWorld(), e.getEntities());
+    }
+
+    /** Auch fuer Entities, die schon vor BauHilfe geladen waren (Spawn, Force-Load, /reload). */
+    void loadEntities(World world, java.util.Collection<Entity> entities) {
         Set<String> rebuild = new HashSet<>();
-        for (Entity en : e.getEntities()) {
+        for (Entity en : entities) {
             PersistentDataContainer pdc = en.getPersistentDataContainer();
             String link = pdc.get(linkKey, PersistentDataType.STRING);
             if (link == null) continue;
@@ -520,7 +527,6 @@ final class DiagonalFences implements Listener, Orphans {
             }
         }
         if (rebuild.isEmpty()) return;
-        World world = e.getWorld();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             for (String link : rebuild) {
                 int[] c = parse(link);

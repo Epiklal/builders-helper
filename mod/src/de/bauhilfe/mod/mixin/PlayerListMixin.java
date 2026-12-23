@@ -35,6 +35,11 @@ public abstract class PlayerListMixin {
     @Inject(method = "respawn", at = @At("RETURN"))
     private void bauhilfe$respawn(ServerPlayer old, boolean alive, Entity.RemovalReason reason, CallbackInfoReturnable<ServerPlayer> cir) {
         ServerPlayer neu = cir.getReturnValue();
-        if (neu != null && neu != old && ((EntityDuck) old).bauhilfe$wrapper() instanceof CraftEntity ce) ce.rebind(neu);
+        if (neu == null || neu == old) return;
+        // Vanilla kopiert beim Respawn (Tod, Rueckkehr aus dem End) nur eigene Daten: Spieler-PDC
+        // (Einstellungen, Modus senkrechte Treppen, Brueckenbreite) selbst mitnehmen.
+        var pdc = ((EntityDuck) old).bauhilfe$pdcOrNull();
+        if (pdc != null) ((EntityDuck) neu).bauhilfe$setPdc(pdc.copy());
+        if (((EntityDuck) old).bauhilfe$wrapper() instanceof CraftEntity ce) ce.rebind(neu);
     }
 }

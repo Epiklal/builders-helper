@@ -51,6 +51,10 @@ final class BedrockView implements Listener {
     private final DiagonalFences fences;
     /** Zuletzt berechnete Bruecken-Ersatzbloecke je Welt (um nach Aenderungen alte Stellen zurueckzusetzen). */
     private final Map<UUID, Map<Block, BlockData>> bridgeFakes = new HashMap<>();
+    /** Dieselben Ersatzbloecke nach Chunk (chunkKey -> Bloecke): ein gesendeter Chunk geht nur seine eigenen durch. */
+    private final Map<UUID, Map<Long, Map<Block, BlockData>>> bridgeFakesByChunk = new HashMap<>();
+    /** Namensraum der BauHilfe-Schluessel (einmal statt bei jedem Aufruf ein NamespacedKey). */
+    private final String ns;
     private final Map<Material, Material> slabFor = new EnumMap<>(Material.class);
     private final Map<Material, Material> stairsFor = new EnumMap<>(Material.class);
     private final Set<UUID> bedrock = new HashSet<>();
@@ -67,6 +71,7 @@ final class BedrockView implements Listener {
         this.stairs = stairs;
         this.bridges = bridges;
         this.fences = fences;
+        this.ns = plugin.key("x").getNamespace();
         load();
         java.io.File ext = new java.io.File(plugin.getDataFolder().getParentFile(), "Geyser-Spigot/extensions");
         String[] jars = ext.list((d, n) -> n.toLowerCase(Locale.ROOT).contains("displayentity") && n.endsWith(".jar"));
@@ -92,16 +97,26 @@ final class BedrockView implements Listener {
             org.bukkit.Location l = p.getLocation();
             Map<Position, BlockData> send = new HashMap<>();
             if (bridges != null) {
-                Map<Block, BlockData> bm = bridgeFakes.containsKey(l.getWorld().getUID())
-                        ? bridgeFakes.get(l.getWorld().getUID()) : bridgeMap(l.getWorld());
-                for (var en : bm.entrySet()) {
-                    Block b = en.getKey();
-                    if (Math.abs(b.getX() - l.getX()) > 24 || Math.abs(b.getZ() - l.getZ()) > 24 || Math.abs(b.getY() - l.getY()) > 16) continue;
-                    if (b.getType().isAir() || b.getType() == Material.LIGHT) put(send, b, en.getValue());
+                // nur die Chunks im Umkreis von 24 Bloecken statt aller Ersatzbloecke der Welt
+                Map<Long, Map<Block, BlockData>> chunks = bridgeChunks(l.getWorld());
+                if (!chunks.isEmpty()) {
+                    int bx = l.getBlockX(), bz = l.getBlockZ();
+                    for (int cx = (bx - 24) >> 4; cx <= (bx + 24) >> 4; cx++) {
+                        for (int cz = (bz - 24) >> 4; cz <= (bz + 24) >> 4; cz++) {
+                            Map<Block, BlockData> bm = chunks.get(chunkKey(cx, cz));
+                            if (bm == null) continue;
+                            for (var en : bm.entrySet()) {
+                                Block b = en.getKey();
+                                if (Math.abs(b.getX() - l.getX()) > 24 || Math.abs(b.getZ() - l.getZ()) > 24 || Math.abs(b.getY() - l.getY()) > 16) continue;
+                                if (b.getType().isAir() || b.getType() == Material.LIGHT) put(send, b, en.getValue());
+                            }
+                        }
+                    }
                 }
             }
             if (fences != null) {
-                for (var en : fences.bedrockFakes(l.getWorld().getNearbyEntities(l, 16, 8, 16)).entrySet()) {
+                for (var en : fences.bedrockFakes(l.getWorld().getNearbyEntities(l, 16, 8, 16,
+                        en -> en instanceof org.bukkit.entity.BlockDisplay)).entrySet()) {
                     put(send, en.getKey(), en.getValue());
                 }
             }
@@ -162,7 +177,7 @@ final class BedrockView implements Listener {
 
     private boolean isBlocker(org.bukkit.entity.Entity en) {
         if (!(en instanceof org.bukkit.entity.Shulker)) return false;
-        String ns = plugin.key("x").getNamespace();
+        if (en.getScoreboardTags().contains("bauhilfe")) return true; // schneller Weg, ohne die PDC-Schluessel zu kopieren
         for (NamespacedKey k : en.getPersistentDataContainer().getKeys()) if (k.getNamespace().equals(ns)) return true;
         return false;
     }
@@ -261,7 +276,27 @@ final class BedrockView implements Listener {
     private Map<Block, BlockData> bridgeMap(org.bukkit.World world) {
         Map<Block, BlockData> m = bridges.bedrockFakes(world, this::deckSlab);
         bridgeFakes.put(world.getUID(), m);
+        Map<Long, Map<Block, BlockData>> byChunk = new HashMap<>();
+        for (var en : m.entrySet()) {
+            Block b = en.getKey();
+            byChunk.computeIfAbsent(chunkKey(b.getX() >> 4, b.getZ() >> 4), k -> new HashMap<>()).put(b, en.getValue());
+        }
+        bridgeFakesByChunk.put(world.getUID(), byChunk);
         return m;
+    }
+
+    /** Bruecken-Ersatzbloecke der Welt nach Chunk (beim ersten Mal berechnen). */
+    private Map<Long, Map<Block, BlockData>> bridgeChunks(org.bukkit.World world) {
+        Map<Long, Map<Block, BlockData>> m = bridgeFakesByChunk.get(world.getUID());
+        if (m == null) {
+            bridgeMap(world);
+            m = bridgeFakesByChunk.get(world.getUID());
+        }
+        return m;
+    }
+
+    private static long chunkKey(int cx, int cz) {
+        return ((long) cz << 32) | (cx & 0xFFFFFFFFL);
     }
 
     /** Boden-Material einer Bruecke -> Stufe fuer Bedrock: passende Vanilla-Stufe, sonst die Ersatz-Stufe. */
@@ -307,24 +342,29 @@ final class BedrockView implements Listener {
         if (slabs != null) slabs.forEachTracked(chunk, (b, m) -> put(out, b, slabFake(b, m)));
         if (stairs != null) stairs.forEachTracked(chunk, (b, m) -> put(out, b, stairsFake(b, m)));
         if (bridges != null) {
-            Map<Block, BlockData> bm = bridgeFakes.containsKey(chunk.getWorld().getUID())
-                    ? bridgeFakes.get(chunk.getWorld().getUID()) : bridgeMap(chunk.getWorld());
-            for (var en : bm.entrySet()) {
-                Block b = en.getKey();
-                if (b.getX() >> 4 != chunk.getX() || b.getZ() >> 4 != chunk.getZ()) continue;
-                if (b.getType().isAir() || b.getType() == Material.LIGHT) put(out, b, en.getValue());
+            Map<Block, BlockData> bm = bridgeChunks(chunk.getWorld()).get(chunkKey(chunk.getX(), chunk.getZ()));
+            if (bm != null) {
+                for (var en : bm.entrySet()) {
+                    Block b = en.getKey();
+                    if (b.getType().isAir() || b.getType() == Material.LIGHT) put(out, b, en.getValue());
+                }
             }
         }
         if (fences != null) {
-            java.util.List<org.bukkit.entity.Entity> ents = new java.util.ArrayList<>();
-            for (int cx = -1; cx <= 1; cx++) for (int cz = -1; cz <= 1; cz++) {
-                int x = chunk.getX() + cx, z = chunk.getZ() + cz;
-                if (chunk.getWorld().isChunkLoaded(x, z)) ents.addAll(java.util.List.of(chunk.getWorld().getChunkAt(x, z).getEntities()));
+            // Diagonalen, deren Displays bis 2 Bloecke neben dem Chunk stehen (Ersatz liegt hoechstens 1 Block
+            // vom Pfosten entfernt). Nur Block-Displays, statt die Entities von 9 Chunks zu kopieren.
+            org.bukkit.World w = chunk.getWorld();
+            int x0 = chunk.getX() << 4, z0 = chunk.getZ() << 4;
+            org.bukkit.util.BoundingBox box = new org.bukkit.util.BoundingBox(x0 - 2, w.getMinHeight(), z0 - 2,
+                    x0 + 18, w.getMaxHeight(), z0 + 18);
+            java.util.Collection<org.bukkit.entity.Entity> ents = w.getNearbyEntities(box,
+                    en -> en instanceof org.bukkit.entity.BlockDisplay);
+            if (!ents.isEmpty()) {
+                for (var en : fences.bedrockFakes(ents).entrySet()) put(out, en.getKey(), en.getValue());
             }
-            for (var en : fences.bedrockFakes(ents).entrySet()) put(out, en.getKey(), en.getValue());
         }
         for (NamespacedKey k : chunk.getPersistentDataContainer().getKeys()) {
-            if (!k.getNamespace().equals(plugin.key("x").getNamespace())) continue;
+            if (!k.getNamespace().equals(ns)) continue;
             String n = k.getKey();
             if (!n.startsWith("vs_") && !n.startsWith("sc_")) continue;
             String[] f = n.split("_");

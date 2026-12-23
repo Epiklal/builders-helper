@@ -57,6 +57,21 @@ public final class Hooks {
         return e;
     }
 
+    /** Beim Stoppen des Servers: keine Verweise auf alte Welten/Spieler behalten (Einzelspieler/LAN). */
+    public static void reset() {
+        LAST_INTERACT.clear();
+        denyBlock = denyItem = false;
+        breakPos = null;
+        breakLevel = null;
+        place = null;
+        pluginRemoving = null;
+        inPhysics = false;
+        firePos = null;
+        synchronized (PENDING) { PENDING.clear(); }
+        lastPurchaser = null;
+        lastPurchaseTick = -1;
+    }
+
     public static Player player(ServerPlayer p) { return (Player) CraftEntity.of(p); }
     public static org.bukkit.entity.Entity entity(Entity e) { return CraftEntity.of(e); }
     public static Block block(Level level, BlockPos pos) { return CraftBlock.at((ServerLevel) level, pos.immutable()); }
@@ -262,13 +277,20 @@ public final class Hooks {
                 ItemStack.mirror(s.item), player(s.player), true, EquipmentSlot.of(s.hand)));
         if (!e.isCancelled() && e.canBuild()) return false;
         net.minecraft.world.level.block.Block placedBlock = s.level.getBlockState(s.pos).getBlock();
+        // Erst die anderen Teile desselben Blocks (Bett-Kopf, Tuer oben) still zuruecksetzen, dann die Stelle
+        // selbst mit Nachbar-Updates: so trennen sich Zaeune/Glasscheiben wieder, und kein Teil faellt als Item heraus.
         for (var en : s.before.entrySet()) {
+            if (en.getKey().equals(s.pos)) continue;
             BlockState now = s.level.getBlockState(en.getKey());
-            if (now == en.getValue()) continue;
-            if (!en.getKey().equals(s.pos) && now.getBlock() != placedBlock) continue;
+            if (now == en.getValue() || now.getBlock() != placedBlock) continue;
             s.level.setBlock(en.getKey(), en.getValue(), 2 | 16);
             resyncBlock(s.player, s.level, en.getKey());
         }
+        if (s.level.getBlockState(s.pos) != old) {
+            s.level.setBlock(s.pos, old, 3);
+            for (Direction d : Direction.values()) resyncBlock(s.player, s.level, s.pos.relative(d));
+        }
+        resyncBlock(s.player, s.level, s.pos);
         resyncInventory(s.player);
         return true;
     }
@@ -352,7 +374,16 @@ public final class Hooks {
     // ------------------------------------------------------------------ Explosionen
 
     /** Liefert die Liste der zerstoerten Bloecke nach dem Event (gefiltert, oder leer bei Abbruch). */
-    public static List<BlockPos> explode(ServerLevel level, Entity source, Vec3 center, float radius, boolean decay, List<BlockPos> toBlow) {
+    public static List<BlockPos> explode(ServerLevel level, Entity source, Vec3 center, float radius,
+            net.minecraft.world.level.Explosion.BlockInteraction interaction, List<BlockPos> toBlow) {
+        boolean decay = interaction == net.minecraft.world.level.Explosion.BlockInteraction.DESTROY_WITH_DECAY;
+        // Gleiche Namen wie Paper (Windkugel = TRIGGER_BLOCK, mobGriefing aus = KEEP)
+        org.bukkit.ExplosionResult result = switch (interaction) {
+            case KEEP -> org.bukkit.ExplosionResult.KEEP;
+            case DESTROY_WITH_DECAY -> org.bukkit.ExplosionResult.DESTROY_WITH_DECAY;
+            case TRIGGER_BLOCK -> org.bukkit.ExplosionResult.TRIGGER_BLOCK;
+            default -> org.bukkit.ExplosionResult.DESTROY;
+        };
         boolean entityEv = source != null;
         if (entityEv ? !on(org.bukkit.event.entity.EntityExplodeEvent.class) : !on(org.bukkit.event.block.BlockExplodeEvent.class)) return toBlow;
         List<Block> blocks = new ArrayList<>(toBlow.size());
@@ -361,11 +392,11 @@ public final class Hooks {
         List<Block> after;
         boolean cancelled;
         if (entityEv) {
-            var e = call(new org.bukkit.event.entity.EntityExplodeEvent(entity(source), new Location(CraftWorld.of(level), center.x, center.y, center.z), blocks, yield));
+            var e = call(new org.bukkit.event.entity.EntityExplodeEvent(entity(source), new Location(CraftWorld.of(level), center.x, center.y, center.z), blocks, yield, result));
             after = e.blockList();
             cancelled = e.isCancelled();
         } else {
-            var e = call(new org.bukkit.event.block.BlockExplodeEvent(block(level, BlockPos.containing(center)), blocks, yield));
+            var e = call(new org.bukkit.event.block.BlockExplodeEvent(block(level, BlockPos.containing(center)), blocks, yield, result));
             after = e.blockList();
             cancelled = e.isCancelled();
         }
@@ -373,6 +404,12 @@ public final class Hooks {
         List<BlockPos> out = new ArrayList<>(after.size());
         for (Block b : after) out.add(((CraftBlock) b).pos());
         return out;
+    }
+
+    /** Vor dem Ausgeben eines Items aus Werfer/Spender. true = abbrechen (Item bleibt liegen). */
+    public static boolean dispense(net.minecraft.core.dispenser.BlockSource src, net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty() || !on(org.bukkit.event.block.BlockDispenseEvent.class)) return false;
+        return call(new org.bukkit.event.block.BlockDispenseEvent(block(src.level(), src.pos()), ItemStack.copyOf(stack.copyWithCount(1)))).isCancelled();
     }
 
     // ------------------------------------------------------------------ Physik, Kolben, Feuer
@@ -383,7 +420,7 @@ public final class Hooks {
         if (inPhysics || !(level instanceof ServerLevel) || !on(org.bukkit.event.block.BlockPhysicsEvent.class)) return false;
         inPhysics = true;
         try {
-            var e = call(new org.bukkit.event.block.BlockPhysicsEvent(block(level, pos), CraftBlockData.of(changed), null));
+            var e = call(new org.bukkit.event.block.BlockPhysicsEvent(block(level, pos), () -> CraftBlockData.of(changed), null));
             return e.isCancelled();
         } finally {
             inPhysics = false;

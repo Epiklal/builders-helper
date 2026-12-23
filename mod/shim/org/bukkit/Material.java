@@ -1824,7 +1824,9 @@ public enum Material implements Keyed {
     YELLOW_WOOL_SLAB,
     YELLOW_WOOL_STAIRS,
     ZOMBIE_HEAD,
-    ZOMBIE_WALL_HEAD;
+    ZOMBIE_WALL_HEAD,
+    /** Ersatz fuer Bloecke/Items anderer Mods (oder neuer Vanilla-Ids ohne Eintrag): nie null zurueckgeben. */
+    UNKNOWN_MODDED;
 
     private Block block;
     private Item item;
@@ -1832,6 +1834,7 @@ public enum Material implements Keyed {
 
     private void resolve() {
         if (resolved) return;
+        if (this == UNKNOWN_MODDED) { resolved = true; return; }
         Identifier id = Identifier.withDefaultNamespace(name().toLowerCase(Locale.ROOT));
         block = BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
         item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
@@ -1844,23 +1847,40 @@ public enum Material implements Keyed {
     /** Vanilla item or null. */
     public Item item() { resolve(); return item; }
 
+    // Zuordnung je Block/Item merken: getType() laeuft in Physik-Handlern und im Async-Scan sehr oft.
+    private static final java.util.concurrent.ConcurrentHashMap<Block, Material> BY_BLOCK = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Item, Material> BY_ITEM = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Nie null fuer einen Block: unbekannte (Mod-)Bloecke ergeben UNKNOWN_MODDED. */
     public static Material of(Block b) {
         if (b == null) return null;
-        return byId(BuiltInRegistries.BLOCK.getKey(b));
+        Material m = BY_BLOCK.get(b);
+        if (m == null) {
+            m = byId(BuiltInRegistries.BLOCK.getKey(b));
+            BY_BLOCK.put(b, m);
+        }
+        return m;
     }
 
+    /** Nie null fuer ein Item: unbekannte (Mod-)Items ergeben UNKNOWN_MODDED. */
     public static Material of(Item i) {
         if (i == null) return null;
-        return byId(BuiltInRegistries.ITEM.getKey(i));
+        Material m = BY_ITEM.get(i);
+        if (m == null) {
+            m = byId(BuiltInRegistries.ITEM.getKey(i));
+            BY_ITEM.put(i, m);
+        }
+        return m;
     }
 
     private static Material byId(Identifier id) {
-        if (id == null || !id.getNamespace().equals("minecraft")) return null;
-        return getMaterial(id.getPath().toUpperCase(Locale.ROOT));
+        if (id == null || !id.getNamespace().equals("minecraft")) return UNKNOWN_MODDED;
+        Material m = getMaterial(id.getPath().toUpperCase(Locale.ROOT));
+        return m != null ? m : UNKNOWN_MODDED;
     }
 
     private static final java.util.Map<String, Material> BY_NAME = new java.util.HashMap<>();
-    static { for (Material m : values()) BY_NAME.put(m.name(), m); }
+    static { for (Material m : values()) if (m != UNKNOWN_MODDED) BY_NAME.put(m.name(), m); }
 
     public static Material getMaterial(String name) { return name == null ? null : BY_NAME.get(name); }
 
@@ -1903,6 +1923,8 @@ public enum Material implements Keyed {
     /** Wie Paper: Block-Klasse ueberschreibt useWithoutItem oder useItemOn. */
     public boolean isInteractable() {
         if (interactable != null) return interactable;
+        // Unbekannter Mod-Block: vorsichtshalber wie eine Truhe behandeln, Klicks bleiben beim Block
+        if (this == UNKNOWN_MODDED) return interactable = true;
         Block b = block();
         boolean r = false;
         if (b != null) {

@@ -86,7 +86,9 @@ final class Workstations implements Listener {
         if (e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
         Location loc = e.getClickedBlock().getLocation();
-        switch (clicked(p, e.getClickedBlock())) {
+        Material m = clicked(p, e.getClickedBlock());
+        if (m == null) return; // Block hat sich inzwischen geaendert (switch auf null waere eine NPE)
+        switch (m) {
             case CRAFTING_TABLE -> p.openWorkbench(loc, true);
             case SMITHING_TABLE -> p.openSmithingTable(loc, true);
             case LOOM -> p.openLoom(loc, true);

@@ -82,12 +82,18 @@ final class OrphanSweep {
                 }
             }
         }
+        int n = 0;
         for (Map.Entry<String, Integer> e : owner.entrySet()) {
             String key = e.getKey().substring(e.getKey().indexOf('|', e.getKey().indexOf('|') + 1) + 1);
-            parts.get(e.getValue()).drop(found.get(e.getKey()), key);
+            try { // ein Fehler soll den Rest nicht abbrechen
+                parts.get(e.getValue()).drop(found.get(e.getKey()), key);
+                n++;
+            } catch (RuntimeException ex) {
+                plugin.getLogger().warning("Aufraeumen von " + key + " fehlgeschlagen: " + ex);
+            }
         }
-        removed += owner.size();
-        return owner.size();
+        removed += n;
+        return n;
     }
 
     int removed() {

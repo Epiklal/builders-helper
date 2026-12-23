@@ -34,6 +34,6 @@ public abstract class ServerExplosionMixin {
 
     @ModifyExpressionValue(method = "explode", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/ServerExplosion;calculateExplodedPositions()Ljava/util/List;"))
     private List<BlockPos> bauhilfe$explode(List<BlockPos> toBlow) {
-        return Hooks.explode(level, source, center, radius, blockInteraction == Explosion.BlockInteraction.DESTROY_WITH_DECAY, toBlow);
+        return Hooks.explode(level, source, center, radius, blockInteraction, toBlow);
     }
 }

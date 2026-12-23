@@ -23,6 +23,6 @@ import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 public abstract class EntitySectionManagerMixin {
     @Inject(method = "processPendingLoads", at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/longs/Long2ObjectMap;put(JLjava/lang/Object;)Ljava/lang/Object;", ordinal = 0))
     private void bauhilfe$loaded(CallbackInfo ci, @Local ChunkEntities<?> chunk) {
-        Hooks.entitiesLoaded(chunk.getEntities().toList(), chunk.getPos().pack());
+        if (Hooks.on(org.bukkit.event.world.EntitiesLoadEvent.class)) Hooks.entitiesLoaded(chunk.getEntities().toList(), chunk.getPos().pack());
     }
 }

@@ -286,11 +286,20 @@ public final class CraftServer implements Server {
     final class SchedulerImpl implements BukkitScheduler {
         private final ConcurrentLinkedQueue<Task> incoming = new ConcurrentLinkedQueue<>();
         private final java.util.PriorityQueue<Task> queue = new java.util.PriorityQueue<>();
-        private final ExecutorService async = Executors.newCachedThreadPool(r -> {
-            Thread t = new Thread(r, "BuildersHelper-async");
-            t.setDaemon(true);
-            return t;
-        });
+        // Begrenzt: beim Erkunden kommt fuer jeden neuen Chunk eine Aufgabe (Woll-Suche), sonst entstehen hunderte Threads.
+        private final ExecutorService async = asyncPool();
+
+        private static ExecutorService asyncPool() {
+            int n = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
+            java.util.concurrent.ThreadPoolExecutor ex = new java.util.concurrent.ThreadPoolExecutor(n, n, 30, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+                        Thread t = new Thread(r, "BuildersHelper-async");
+                        t.setDaemon(true);
+                        return t;
+                    });
+            ex.allowCoreThreadTimeOut(true);
+            return ex;
+        }
 
         private Task schedule(Consumer<BukkitTask> body, long delay, long period) {
             Task t = new Task(body, currentTick + Math.max(1, delay), period);

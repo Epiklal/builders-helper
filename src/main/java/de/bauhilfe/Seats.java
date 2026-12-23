@@ -129,7 +129,8 @@ final class Seats implements Listener {
         seats.put(seat.getUniqueId(), b);
     }
 
-    @EventHandler
+    // MONITOR + ignoreCancelled: verbietet ein anderes Plugin das Absteigen (z.B. im Kampf), bleibt der Sitz
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDismount(EntityDismountEvent e) {
         if (!(e.getDismounted() instanceof ArmorStand seat) || !seat.getScoreboardTags().contains(TAG)) return;
         Block b = seats.remove(seat.getUniqueId());
@@ -140,18 +141,32 @@ final class Seats implements Listener {
             if (!p.isOnline() || p.isInsideVehicle() || p.getWorld() != b.getWorld()) return;
             Location now = p.getLocation();
             if (now.distanceSquared(b.getLocation().add(0.5, 0.5, 0.5)) > 4) return;
-            p.teleport(standLoc(b, now));
+            Location stand = standLoc(b, now);
+            if (stand != null) p.teleport(stand); // sonst sucht Vanilla beim Absteigen einen freien Platz
         });
     }
 
-    /** Wohin der Spieler beim Aufstehen kommt: auf die Stufe, bei abgebautem Block auf den Boden darunter. */
+    /**
+     * Wohin der Spieler beim Aufstehen kommt: auf die Stufe, bei abgebautem Block auf den Boden darunter.
+     * null, wenn dort kein Platz fuer einen stehenden Spieler ist (z.B. Sitz unter einer niedrigen Decke).
+     */
     private static Location standLoc(Block b, Location look) {
         double h = seatHeight(b);
         double y = h >= 0 ? h : b.isPassable() ? 0 : 1;
+        if (!headroom(b, y)) return null;
         Location stand = b.getLocation().add(0.5, y, 0.5);
         stand.setYaw(look.getYaw());
         stand.setPitch(look.getPitch());
         return stand;
+    }
+
+    /** Platz fuer einen stehenden Spieler (1,8 hoch) ab Hoehe y ueber dem Block b? */
+    private static boolean headroom(Block b, double y) {
+        int from = (int) Math.ceil(y), to = (int) Math.floor(y + 1.79);
+        for (int i = from; i <= to; i++) {
+            if (!b.getRelative(0, i, 0).isPassable()) return false;
+        }
+        return true;
     }
 
     @EventHandler
@@ -188,7 +203,10 @@ final class Seats implements Listener {
             seats.remove(en.getKey());
             seat.eject();
             seat.remove();
-            for (Entity r : riders) r.teleport(standLoc(en.getValue(), r.getLocation()));
+            for (Entity r : riders) {
+                Location stand = standLoc(en.getValue(), r.getLocation());
+                if (stand != null) r.teleport(stand);
+            }
         }
         seats.clear();
     }

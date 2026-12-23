@@ -93,6 +93,8 @@ final class WallLanterns implements Listener, Orphans {
         if (!face.isCartesian() || face == BlockFace.UP || face == BlockFace.DOWN) return;
 
         Player player = e.getPlayer();
+        // Abenteuer/Zuschauer duerfen nicht frei bauen -> Vanilla entscheiden lassen
+        if (player.getGameMode() == GameMode.ADVENTURE || player.getGameMode() == GameMode.SPECTATOR) return;
         if (!plugin.isEnabled(player, BauHilfePlugin.Feature.LATERNE)) return;
 
         Block wall = e.getClickedBlock();
@@ -155,6 +157,11 @@ final class WallLanterns implements Listener, Orphans {
             e.setCancelled(true);
             return;
         }
+        // Nur abfangen, wenn sich der Block darueber selbst aendert (Quelle = Block) und die Laterne danach nicht mehr
+        // halten wuerde. Sonst laufen die Nachbar-Updates dieses Blocks normal weiter (Zaun, Redstone, Tueren ...).
+        Block source = e.getSourceBlock();
+        if (source == null || !source.equals(b)) return;
+        if (e.getChangedBlockData().isFaceSturdy(BlockFace.DOWN, BlockSupport.CENTER)) return;
         Block below = b.getRelative(BlockFace.DOWN);
         if (isLantern(below.getType()) && isTracked(below)) e.setCancelled(true);
     }

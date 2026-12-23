@@ -38,6 +38,10 @@ for f in fabric.mod.json META-INF/mods.toml META-INF/neoforge.mods.toml; do
   sed -i "s/\${version}/$VERSION/g; s/\${minecraft}/$MC_VERSION/g" "$OUT/classes/$f"
 done
 echo "$VERSION" > "$OUT/classes/bauhilfe-version.txt"
+# SHA-1 des Ressourcenpakets, damit resource-pack.url: "auto" auch in der Mod geht (wie im Plugin-build.sh)
+if [ -f ../paket/dist/buildershelper-pack.zip ]; then
+  sha1sum ../paket/dist/buildershelper-pack.zip | cut -c1-40 > "$OUT/classes/pack.sha1"
+fi
 printf 'MixinConfigs: buildershelper.mixins.json\nImplementation-Version: %s\n' "$VERSION" > "$OUT/manifest.txt"
 "${BIN}jar" --create --file "build/BuildersHelper-mod-$VERSION+mc$MC_VERSION.jar" --manifest "$OUT/manifest.txt" -C "$OUT/classes" .
 echo "build/BuildersHelper-mod-$VERSION+mc$MC_VERSION.jar"

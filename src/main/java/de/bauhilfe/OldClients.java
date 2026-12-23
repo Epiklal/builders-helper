@@ -75,10 +75,13 @@ final class OldClients implements Listener {
 
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
-        List<Player> old = new ArrayList<>();
-        for (Player p : Bukkit.getOnlinePlayers()) if (isOld(p)) old.add(p);
+        List<Player> old = null; // erst ermitteln, wenn wirklich eine Huelle dabei ist
         for (Entity en : e.getEntities()) {
             if (!isHull(en)) continue;
+            if (old == null) {
+                old = new ArrayList<>();
+                for (Player p : Bukkit.getOnlinePlayers()) if (isOld(p)) old.add(p);
+            }
             if (en.isVisibleByDefault()) en.setVisibleByDefault(false);
             for (Player p : old) p.showEntity(plugin, en);
         }

@@ -313,9 +313,8 @@ final class HangingBridges implements Listener {
             java.util.Set<String> active = new java.util.HashSet<>();
             int rebuiltN = 0, orphans = 0;
             for (Bridge br : loadBridges(world)) {
-                active.add(br.id());
-                removeParts(world, br.id());
-                build(br);
+                // neue ID: alte Teile in gerade ungeladenen Chunks gelten danach als verwaist und gehen beim Laden weg
+                active.add(replaceBridge(br, br).id());
                 rebuiltN++;
             }
             for (Entity en : world.getEntities()) {
@@ -823,6 +822,7 @@ final class HangingBridges implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPhysicsNearPost(org.bukkit.event.block.BlockPhysicsEvent e) {
         Block b = e.getBlock();
+        if (postCells(b.getWorld()).isEmpty()) return; // keine Bruecken-Pfosten in dieser Welt (haeufigster Fall)
         if (!isConnectable(b.getType())) return;
         if (postBridgeNear(b) == null) return;
         pendingFace.add(b);
@@ -841,14 +841,6 @@ final class HangingBridges implements Listener {
     }
 
     private final java.util.Set<Block> pendingFace = new java.util.HashSet<>();
-
-    private void rebuild(Bridge br) {
-        World world = br.a().getWorld();
-        BoundingBox area = BoundingBox.of(br.a().getLocation(), br.b().getLocation()).expand(6);
-        world.getNearbyEntities(area, en -> br.id().equals(en.getPersistentDataContainer()
-                .get(bridgeKey, PersistentDataType.STRING))).forEach(Entity::remove);
-        build(br);
-    }
 
     // ------------------------------------------------------------------ echte Bloecke der Bruecke (Pfosten, Licht)
     // Welt-Speicher "bridge_blocks": je Zeile  id;x,y,z|x,y,z|...
@@ -1022,6 +1014,7 @@ final class HangingBridges implements Listener {
      * von vorne/oben auf den Steg (oder die letzte Reihe) = ganze Bruecke abbauen. Das Material kommt ins Inventar.
      */
     private void hitWithTool(Player p, Bridge br, String id, Entity hit) {
+        if (!p.hasPermission("buildershelper.use")) return; // wie beim Anlegen
         int now = Bukkit.getCurrentTick();
         Integer last = lastHit.put(p.getUniqueId(), now);
         if (last != null && now - last < 4) return; // ein Schlag kann mehrere Events ausloesen
@@ -1063,7 +1056,7 @@ final class HangingBridges implements Listener {
         neu = new Bridge(UUID.randomUUID().toString(), neu.a(), neu.b(), neu.deck(), neu.width(),
                 neu.deckCost(), neu.chainCost(), neu.shift());
         List<Post> oldPosts = posts(old);
-        removeParts(world, old.id());
+        removeParts(world, old.id(), old);
         clearPlaced(world, old.id());
         deleteBridge(world, old.id());
         unlink(oldPosts); // Gitter an den alten Pfosten wieder normal; build() verbindet die neuen
@@ -1072,10 +1065,15 @@ final class HangingBridges implements Listener {
         return neu;
     }
 
-    /** Alle geladenen Teile einer Bruecke entfernen (ueberall in der Welt, nicht nur im Umkreis der Anker). */
-    private int removeParts(World world, String id) {
+    /**
+     * Alle geladenen Teile einer Bruecke entfernen. Ohne Bruecke (br == null) ueberall in der Welt suchen,
+     * sonst nur im Bereich der Bruecke (Steg, Gelaender, Pfosten und Zwischenstuecke liegen alle darin).
+     */
+    private int removeParts(World world, String id, Bridge br) {
+        java.util.Collection<Entity> candidates = br == null ? world.getEntities()
+                : world.getNearbyEntities(BoundingBox.of(br.a().getLocation(), br.b().getLocation()).expand(8));
         int n = 0;
-        for (Entity en : world.getEntities()) {
+        for (Entity en : candidates) {
             if (id.equals(en.getPersistentDataContainer().get(bridgeKey, PersistentDataType.STRING))) {
                 en.remove();
                 n++;
@@ -1300,6 +1298,10 @@ final class HangingBridges implements Listener {
     public void onSlimeLand(org.bukkit.event.player.PlayerMoveEvent e) {
         Player p = e.getPlayer();
         UUID id = p.getUniqueId();
+        if (!inArea(slimeAreas, p)) { // nicht ueber einer Schleim-Bruecke -> keine Entity-Suche
+            if (!lastFall.isEmpty()) lastFall.remove(id);
+            return;
+        }
         double drop = e.getFrom().getY() - e.getTo().getY();
         float now = p.getFallDistance();
         if (now > 0.6f) lastFall.put(id, now);
@@ -1345,7 +1347,7 @@ final class HangingBridges implements Listener {
             for (World w : Bukkit.getWorlds()) {
                 List<BoundingBox> boxes = new ArrayList<>();
                 List<BoundingBox> special = new ArrayList<>();
-                for (Bridge br : loadBridges(w)) {
+                for (Bridge br : bridgeMap(w).values()) {
                     if (br.deck() != Material.SLIME_BLOCK && !isSlowDeck(br.deck()) && iceFriction(br.deck()) == 0) continue;
                     double dip = br.sag() + 1;
                     double side = br.width() / 2.0 + Math.abs(br.shift()) + 1;
@@ -1439,7 +1441,12 @@ final class HangingBridges implements Listener {
     }
 
     private boolean inSurfaceArea(Player p) {
-        List<BoundingBox> boxes = surfaceAreas.get(p.getWorld().getUID());
+        return inArea(surfaceAreas, p);
+    }
+
+    private static boolean inArea(Map<UUID, List<BoundingBox>> areas, Player p) {
+        if (areas.isEmpty()) return false;
+        List<BoundingBox> boxes = areas.get(p.getWorld().getUID());
         if (boxes == null) return false;
         Vector v = p.getLocation().toVector();
         for (BoundingBox b : boxes) if (b.contains(v)) return true;
@@ -1576,7 +1583,7 @@ final class HangingBridges implements Listener {
     }
 
     private void removeBridge(World world, String id, Bridge br, Location refundAt) {
-        removeParts(world, id);
+        removeParts(world, id, br);
         List<Post> posts = br != null ? posts(br) : List.of();
         clearPlaced(world, id);
         unlink(posts);
@@ -1619,13 +1626,12 @@ final class HangingBridges implements Listener {
     }
 
     private void checkLoaded(World eventWorld, java.util.Collection<? extends Entity> entities) {
-        List<String> active = new ArrayList<>();
-        for (Bridge br : loadBridges(eventWorld)) active.add(br.id());
+        Map<String, Bridge> active = bridgeMap(eventWorld);
         java.util.Set<String> outdated = new java.util.HashSet<>();
         for (Entity en : entities) {
             String id = en.getPersistentDataContainer().get(bridgeKey, PersistentDataType.STRING);
             if (id == null) continue;
-            if (!active.contains(id)) {
+            if (!active.containsKey(id)) {
                 en.remove();
             } else if (en.getPersistentDataContainer().getOrDefault(versionKey, PersistentDataType.INTEGER, 1) < VERSION) {
                 outdated.add(id);
@@ -1634,22 +1640,18 @@ final class HangingBridges implements Listener {
             }
         }
         if (outdated.isEmpty()) return;
-        // Bruecken aus aelterer Plugin-Version (z.B. mit der alten Gelaender-Kollision) einmal neu bauen
+        // Bruecken aus aelterer Plugin-Version (z.B. mit der alten Gelaender-Kollision) einmal neu bauen, unter
+        // neuer ID: alte Teile in Chunks, die erst spaeter laden, gelten dann als verwaist und werden oben entfernt
+        // (mit derselben ID blieben sie neben den neuen Teilen stehen).
         World world = eventWorld;
         Bukkit.getScheduler().runTask(plugin, () -> {
             for (String id : outdated) {
-                if (!rebuilt.add(id)) continue;
                 Bridge br = findBridge(world, id);
-                if (br == null) continue;
-                BoundingBox area = BoundingBox.of(br.a().getLocation(), br.b().getLocation()).expand(5);
-                world.getNearbyEntities(area, en -> id.equals(en.getPersistentDataContainer()
-                        .get(bridgeKey, PersistentDataType.STRING))).forEach(Entity::remove);
-                build(br);
+                if (br == null) continue; // schon ersetzt
+                replaceBridge(br, br);
             }
         });
     }
-
-    private final java.util.Set<String> rebuilt = new java.util.HashSet<>();
 
     // ------------------------------------------------------------------ Klicks durchreichen
 
@@ -1709,6 +1711,7 @@ final class HangingBridges implements Listener {
     }
 
     private void widen(Player p, Bridge br, Entity clicked) {
+        if (!p.hasPermission("buildershelper.use")) return; // wie beim Anlegen
         // Ein Klick kann mehrere Events ausloesen (Entity + Luft) -> nur einmal pro kurzer Zeit verbreitern
         int now = Bukkit.getCurrentTick();
         Integer last = lastWiden.get(p.getUniqueId());
@@ -1865,6 +1868,11 @@ final class HangingBridges implements Listener {
 
     private Bridge findBridge(World world, String id) {
         if (id == null) return null;
+        return bridgeMap(world).get(id);
+    }
+
+    /** Alle Bruecken der Welt nach ID (gemerkt, nicht veraendern). */
+    private Map<String, Bridge> bridgeMap(World world) {
         String raw = world.getPersistentDataContainer().get(storeKey, PersistentDataType.STRING);
         UUID w = world.getUID();
         if (!java.util.Objects.equals(raw, bridgeRaw.get(w)) || !bridgeById.containsKey(w)) {
@@ -1873,6 +1881,6 @@ final class HangingBridges implements Listener {
             bridgeById.put(w, m);
             bridgeRaw.put(w, raw);
         }
-        return bridgeById.get(w).get(id);
+        return bridgeById.get(w);
     }
 }
