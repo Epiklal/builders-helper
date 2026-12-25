@@ -300,6 +300,19 @@ final class WoolSlabs implements Listener, Orphans {
         }
     }
 
+    /** Steinschneider: aus 3 Endsteinen kaemen ueber 6 Stufen sonst 6 Endsteinziegel. */
+    @EventHandler(ignoreCancelled = true)
+    public void onStonecutter(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (e.getRawSlot() == 1 && e.getInventory() instanceof org.bukkit.inventory.StonecutterInventory saw
+                && materialOf(saw.getInputItem()) != null) e.setCancelled(true);
+    }
+
+    /** Trichter in den Komposter: eine Stufe zaehlt als halber Block (von Hand geht es gar nicht, siehe onInteract). */
+    @EventHandler
+    public void onCompost(io.papermc.paper.event.block.CompostItemEvent e) {
+        if (e.willRaiseLevel() && materialOf(e.getItem()) != null && ThreadLocalRandom.current().nextBoolean()) e.setWillRaiseLevel(false);
+    }
+
     /** Werfer wuerden das Item als echten Block benutzen (Shulkerkiste setzen, TNT zuenden ...): aus 3 Bloecken 6. */
     @EventHandler(ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent e) {
@@ -348,7 +361,8 @@ final class WoolSlabs implements Listener, Orphans {
             e.setCancelled(true); // Ankerladen/Kompost wuerden die Stufe als ganzen Block verbrauchen
             return;
         }
-        if (clicked.getType().isInteractable() && !player.isSneaking()) return; // Truhen usw. normal oeffnen
+        if (BuildCheck.noBuildMode(player)) return; // Vanilla entscheiden lassen
+        if (CustomMaterials.usesClick(clicked.getType()) && !player.isSneaking()) return; // Truhen usw. normal oeffnen
 
         e.setCancelled(true); // nie den ganzen Block setzen lassen
 
@@ -624,7 +638,7 @@ final class WoolSlabs implements Listener, Orphans {
      * Eingetragene Stufen ganz ohne Anzeige (Absturz zwischen Chunk- und Entity-Speichern, /kill) neu zeichnen,
      * sonst bleiben sie unsichtbar bzw. als Basis-Stufe stehen.
      */
-    private void respawnMissing(Chunk chunk, List<Entity> entities) {
+    void respawnMissing(Chunk chunk, List<Entity> entities) {
         Set<Block> drawn = new HashSet<>();
         for (Entity en : entities) {
             if (en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey)) drawn.add(en.getLocation().getBlock());

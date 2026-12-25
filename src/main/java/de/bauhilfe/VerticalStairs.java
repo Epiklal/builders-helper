@@ -514,6 +514,11 @@ final class VerticalStairs implements Listener, Orphans {
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
         loadEntities(e.getEntities());
+        respawnMissing(e.getChunk(), e.getEntities());
+    }
+
+    void respawnMissing(org.bukkit.Chunk chunk, java.util.List<Entity> entities) {
+        Orphans.respawnMissing(plugin, chunk, entities, displayKey, c -> Orphans.stored(c, plugin.key("vs_")), this::redraw);
     }
 
     /** Auch fuer Entities, die schon vor BauHilfe geladen waren (Spawn-Chunks). */

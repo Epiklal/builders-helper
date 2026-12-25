@@ -42,6 +42,7 @@ public final class CraftChunk implements Chunk {
     @Override public World getWorld() { return world; }
     @Override public Block getBlock(int bx, int by, int bz) { return world.getBlockAt((x << 4) + bx, by, (z << 4) + bz); }
     @Override public boolean isLoaded() { return world.isChunkLoaded(x, z); }
+    @Override public boolean isEntitiesLoaded() { return world.getHandle().areEntitiesLoaded(net.minecraft.world.level.ChunkPos.pack(x, z)); }
 
     @Override public Entity[] getEntities() {
         var level = world.getHandle();

@@ -180,11 +180,13 @@ final class WallLanterns implements Listener, Orphans {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return; // Windkugel: Bloecke bleiben
         for (Block b : new ArrayList<>(e.blockList())) handleRemoved(b);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return;
         for (Block b : new ArrayList<>(e.blockList())) handleRemoved(b);
     }
 
@@ -258,6 +260,7 @@ final class WallLanterns implements Listener, Orphans {
 
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
+        respawnMissing(e.getChunk(), e.getEntities());
         Set<Block> rebuild = new java.util.HashSet<>();
         for (Entity en : e.getEntities()) {
             if (!(en instanceof BlockDisplay) || !en.getPersistentDataContainer().has(bracketKey)) continue;
@@ -278,6 +281,19 @@ final class WallLanterns implements Listener, Orphans {
                     spawnBracket(b, face);
                 }
             }
+        });
+    }
+
+    void respawnMissing(Chunk chunk, List<Entity> entities) {
+        Orphans.respawnMissing(plugin, chunk, entities, bracketKey, c -> {
+            List<Block> out = new ArrayList<>();
+            for (int packed : load(c)) out.add(c.getBlock(packed & 15, packed >> 10, (packed >> 4) & 15));
+            return out;
+        }, b -> {
+            BlockFace face = trackedFace(b);
+            if (face == null || !isLantern(b.getType())) return;
+            removeBracket(b);
+            spawnBracket(b, face);
         });
     }
 

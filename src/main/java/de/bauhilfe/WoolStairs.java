@@ -220,7 +220,8 @@ final class WoolStairs implements Listener, Orphans {
             e.setCancelled(true); // Ankerladen/Kompost wuerden die Treppe als ganzen Block verbrauchen
             return;
         }
-        if (clicked.getType().isInteractable() && !player.isSneaking()) return;
+        if (BuildCheck.noBuildMode(player)) return; // Vanilla entscheiden lassen
+        if (CustomMaterials.usesClick(clicked.getType()) && !player.isSneaking()) return;
 
         e.setCancelled(true); // nie den ganzen Block setzen lassen
         // Ein Klick kann zweimal ankommen (z.B. an Bruecken: weitergereichter Klick + eigenes Paket) -> nur einmal setzen
@@ -562,6 +563,10 @@ final class WoolStairs implements Listener, Orphans {
     @Override
     public void drop(org.bukkit.World w, String key) {
         Block b = Orphans.block(w, key);
+        Long p = entryAt(b); // roh: der Block selbst ist ja meist schon weg
+        Material m = p == null ? null : matOf(p);
+        Integer shape = drawn.get(b); // die Haelfte steht nur noch in der gezeichneten Form (siehe stateOf)
+        if (m != null && shape != null) CustomMaterials.removeLight(b, m, ((shape >> 3) & 1) == Bisected.Half.TOP.ordinal());
         untrack(b);
         removeDisplays(b);
     }
@@ -748,7 +753,7 @@ final class WoolStairs implements Listener, Orphans {
     }
 
     /** Eingetragene Treppen ganz ohne Anzeige (Absturz zwischen Chunk- und Entity-Speichern, /kill) neu zeichnen. */
-    private void respawnMissing(Chunk chunk, List<Entity> entities) {
+    void respawnMissing(Chunk chunk, List<Entity> entities) {
         Set<Block> seen = new HashSet<>();
         for (Entity en : entities) {
             if (en instanceof org.bukkit.entity.Display && en.getPersistentDataContainer().has(displayKey)) seen.add(en.getLocation().getBlock());

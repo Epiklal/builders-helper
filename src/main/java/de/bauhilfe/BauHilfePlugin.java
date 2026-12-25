@@ -127,6 +127,16 @@ public final class BauHilfePlugin extends JavaPlugin {
                 verticalStairs.loadEntities(all);
                 slabCells.loadEntities(all);
                 fences.loadEntities(w, all);
+                // Teile, deren Anzeige bei einem Absturz verloren ging; noch ladende Chunks: siehe onEntitiesLoad
+                for (org.bukkit.Chunk c : w.getLoadedChunks()) {
+                    if (!c.isEntitiesLoaded()) continue;
+                    java.util.List<org.bukkit.entity.Entity> here = java.util.List.of(c.getEntities());
+                    woolSlabs.respawnMissing(c, here);
+                    woolStairs.respawnMissing(c, here);
+                    verticalStairs.respawnMissing(c, here);
+                    slabCells.respawnMissing(c, here);
+                    wallLanterns.respawnMissing(c, here);
+                }
             }
         });
         getServer().getPluginManager().registerEvents(new GrassCover(this, woolSlabs, woolStairs, slabCells, verticalStairs), this);
@@ -219,7 +229,8 @@ public final class BauHilfePlugin extends JavaPlugin {
             return true;
         }
         if (args.length >= 1 && args[0].equalsIgnoreCase("paket") && sender.hasPermission("buildershelper.admin")) {
-            // Paket an alle erneut schicken (Konsole und Admins im Spiel)
+            // Paket an alle erneut schicken (Konsole und Admins im Spiel), mit geaenderten Werten aus config.yml
+            reloadConfig();
             sender.sendMessage("Builder's Helper pack sent to " + paket.sendAll() + " players.");
             return true;
         }
@@ -480,7 +491,8 @@ public final class BauHilfePlugin extends JavaPlugin {
         String[] args = normalize(rawArgs);
         List<String> out = new java.util.ArrayList<>(tabOptions(args, de));
         if (args.length == 1 && sender.hasPermission("buildershelper.admin"))
-            out.addAll(de ? List.of("aufraeumen", "paket", "wolle-umwandeln") : List.of("cleanup", "pack", "convert-wool"));
+            out.addAll(de ? List.of("aufraeumen", "paket") : List.of("cleanup", "pack"));
+        if (args.length == 1 && sender.hasPermission("buildershelper.give")) out.add(de ? "wolle-umwandeln" : "convert-wool");
         String typed = rawArgs.length == 0 ? "" : rawArgs[rawArgs.length - 1].toLowerCase(java.util.Locale.ROOT);
         List<String> filtered = new java.util.ArrayList<>(out);
         filtered.removeIf(s -> !s.toLowerCase(java.util.Locale.ROOT).contains(typed));

@@ -114,6 +114,7 @@ Most of the server time is Minecraft itself ticking the entities and sending the
 - WorldEdit, `/fill`, `/setblock` and other plugins change blocks without Builder's Helper noticing. Displays can be left behind; `/bh cleanup` removes them. WorldEdit copies only the invisible base blocks, not the material on top.
 - Players without the resource pack see slabs and stairs with the block texture squeezed to half height (the sides look squashed), and glass slabs as concrete in the glass colour.
 - `/kill @e` doesn't remove Builder's Helper parts; they are put back in the next tick.
+- Mod: after a server crash, a diagonal fence can lose its connection. Break one of its fence posts and place it again.
 - Mod: protection mods are not asked before Builder's Helper builds something itself (bridges, diagonal fence pieces). On Paper they are.
 - Not tested: Quilt, singleplayer, the mod together with ViaVersion or Geyser, and the Fabric Permissions API with LuckPerms.
 

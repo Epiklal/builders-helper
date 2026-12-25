@@ -434,9 +434,10 @@ final class SlabCells implements Listener, Orphans {
         Half proto = slabItem(e.getItem());
         if (proto == null) return;
         Player p = e.getPlayer();
+        if (BuildCheck.noBuildMode(p)) return; // Vanilla entscheiden lassen
         Block clicked = e.getClickedBlock();
         if (clicked == null) return;
-        if (clicked.getType().isInteractable() && !p.isSneaking()) return;
+        if (CustomMaterials.usesClick(clicked.getType()) && !p.isSneaking()) return;
         if (!p.hasPermission("buildershelper.use")) return;
         boolean upright = vertical != null && vertical.isOn(p);
 
@@ -612,6 +613,14 @@ final class SlabCells implements Listener, Orphans {
     @EventHandler
     public void onEntitiesLoad(EntitiesLoadEvent e) {
         loadEntities(e.getEntities());
+        respawnMissing(e.getChunk(), e.getEntities());
+    }
+
+    void respawnMissing(org.bukkit.Chunk chunk, List<Entity> entities) {
+        Orphans.respawnMissing(plugin, chunk, entities, displayKey, c -> Orphans.stored(c, plugin.key("sc_")), b -> {
+            removeDisplays(b);
+            spawnDisplays(b, halves(b));
+        });
     }
 
     /** Auch fuer Entities, die schon vor BauHilfe geladen waren (Spawn-Chunks). */

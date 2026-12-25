@@ -9,6 +9,7 @@ import org.bukkit.persistence.PersistentDataType;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Alle Einstellungen von BauHilfe.
@@ -44,36 +45,36 @@ final class Options {
                 o = null;
             }
         }
-        if (o == null) o = fromConfig(plugin, c);
+        if (o == null) o = fromConfig(plugin);
         o.debug = c.getBoolean("debug", false);
         o.convertHiddenBases = c.getBoolean("hidden-bases.convert-real-blocks", true);
         return o;
     }
 
-    private static Options fromConfig(BauHilfePlugin plugin, FileConfiguration c) {
+    private static Options fromConfig(BauHilfePlugin plugin) {
         Options o = new Options();
         o.maxBridgePartsPerChunk = configValue(plugin, "bridge.max-parts-per-chunk",
-                Math.max(0, Math.min(100000, c.getInt("bridge.max-parts-per-chunk", 800))));
-        o.paketUrl = configValue(plugin, "resource-pack.url", c.getString("resource-pack.url", ""));
-        o.paketSha1 = configValue(plugin, "resource-pack.sha1", c.getString("resource-pack.sha1", ""));
-        o.paketPflicht = configValue(plugin, "resource-pack.required", c.getBoolean("resource-pack.required", false));
+                c -> Math.max(0, Math.min(100000, c.getInt("bridge.max-parts-per-chunk", 800))));
+        // Fehlt der ganze Abschnitt (leere, kaputte oder gekuerzte Datei), gilt der Standard "auto".
+        // Eine leere url im Abschnitt schaltet das Paket ab.
+        o.paketUrl = configValue(plugin, "resource-pack.url",
+                c -> c.getString("resource-pack.url", c.isSet("resource-pack") ? "" : "auto"));
+        o.paketSha1 = configValue(plugin, "resource-pack.sha1", c -> c.getString("resource-pack.sha1", ""));
+        o.paketPflicht = configValue(plugin, "resource-pack.required", c -> c.getBoolean("resource-pack.required", false));
         for (BauHilfePlugin.Feature f : BauHilfePlugin.Feature.values()) o.features.put(f, playerToggle(plugin, f));
         return o;
     }
 
-    /** Server-Wert aus config.yml; set() schreibt zurueck. */
-    private static <T> Opt<T> configValue(BauHilfePlugin plugin, String path, T initial) {
+    /** Server-Wert aus config.yml, nach plugin.reloadConfig() der neue; set() schreibt zurueck. */
+    private static <T> Opt<T> configValue(BauHilfePlugin plugin, String path, Function<FileConfiguration, T> read) {
         return new Opt<>() {
-            private T value = initial;
-
             @Override
             public T get() {
-                return value;
+                return read.apply(plugin.getConfig());
             }
 
             @Override
             public void set(T v) {
-                value = v;
                 plugin.getConfig().set(path, v);
                 plugin.saveConfig();
             }

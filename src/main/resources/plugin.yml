@@ -15,8 +15,8 @@ permissions:
     description: Use Builder's Helper (lanterns, fences, seats, slabs, bridges)
     default: true
   buildershelper.give:
-    description: Give yourself slabs/stairs and the bridge tool by command
+    description: Give yourself slabs/stairs and the bridge tool by command, convert wool slabs
     default: op
   buildershelper.admin:
-    description: Clean up orphaned displays, convert wool slabs, resend the pack
+    description: Clean up orphaned displays, resend the pack
     default: op

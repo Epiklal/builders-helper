@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Levelled;
@@ -342,6 +343,20 @@ final class CustomMaterials {
         if (lightOf(m) <= 0 && !RedstoneLamps.isLamp(m)) return;
         Block cell = block.getRelative(0, below ? -1 : 1, 0);
         if (cell.getType() == Material.LIGHT) cell.setType(Material.AIR, false);
+    }
+
+    /**
+     * Macht ein Rechtsklick mit einer Stufe/Treppe in der Hand etwas mit diesem Block (Truhe, Tuer, Hebel ...)?
+     * isInteractable() zaehlt auch Bloecke mit, die nur auf ein bestimmtes Item reagieren (Zaun: Leine, TNT:
+     * Feuerzeug, Kuerbis: Schere ...). An die setzt Vanilla andere Bloecke ganz normal an.
+     */
+    static boolean usesClick(Material m) {
+        if (!m.isInteractable()) return false;
+        return switch (m) {
+            case TNT, PUMPKIN, REDSTONE_ORE, DEEPSLATE_REDSTONE_ORE, BEEHIVE, BEE_NEST, CAMPFIRE, SOUL_CAMPFIRE,
+                 IRON_DOOR, IRON_TRAPDOOR -> false;
+            default -> !Tag.FENCES.isTagged(m) && !Tag.CANDLES.isTagged(m);
+        };
     }
 
     static Location center(Block b) {

@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.Block;
 /** Block-Tags als Material-Tags, wie bei Bukkit. */
 public interface Tag<T extends Keyed> extends Keyed {
     Tag<Material> FENCES = BlockTag.of(BlockTags.FENCES);
+    Tag<Material> CANDLES = BlockTag.of(BlockTags.CANDLES);
     Tag<Material> WOODEN_FENCES = BlockTag.of(BlockTags.WOODEN_FENCES);
     Tag<Material> PLANKS = BlockTag.of(BlockTags.PLANKS);
     Tag<Material> SLABS = BlockTag.of(BlockTags.SLABS);

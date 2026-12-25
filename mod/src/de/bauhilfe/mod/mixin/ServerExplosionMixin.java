@@ -32,8 +32,12 @@ public abstract class ServerExplosionMixin {
     @Shadow @Final private float radius;
     @Shadow @Final private Explosion.BlockInteraction blockInteraction;
 
-    @ModifyExpressionValue(method = "explode", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/ServerExplosion;calculateExplodedPositions()Ljava/util/List;"))
-    private List<BlockPos> bauhilfe$explode(List<BlockPos> toBlow) {
-        return Hooks.explode(level, source, center, radius, blockInteraction, toBlow);
+    /** Wie Paper erst nach dem Schaden an Entities, sonst zerstoert dieselbe Explosion die gedroppten Stufen/Treppen. */
+    @Inject(method = "explode", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/ServerExplosion;interactWithBlocks(Ljava/util/List;)V"))
+    private void bauhilfe$explode(CallbackInfoReturnable<Integer> cir, @Local List<BlockPos> toBlow) {
+        List<BlockPos> after = Hooks.explode(level, source, center, radius, blockInteraction, toBlow);
+        if (after == toBlow) return;
+        toBlow.clear();
+        toBlow.addAll(after);
     }
 }

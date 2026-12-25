@@ -475,17 +475,13 @@ public final class Hooks {
         }
     }
 
-    public static void entitiesLoaded(List<?> list, long chunkKey) {
-        if (list.isEmpty() || !on(org.bukkit.event.world.EntitiesLoadEvent.class)) return;
+    /** Auch fuer Chunks ohne Entities (wie Paper): nach einem Absturz fehlen dort evtl. Anzeigen, siehe respawnMissing. */
+    public static void entitiesLoaded(ServerLevel level, List<?> list, long chunkKey) {
+        if (!on(org.bukkit.event.world.EntitiesLoadEvent.class)) return;
         List<org.bukkit.entity.Entity> out = new ArrayList<>();
-        ServerLevel level = null;
         for (Object o : list) {
-            if (o instanceof Entity e && !e.isRemoved() && e.level() instanceof ServerLevel sl) {
-                level = sl;
-                out.add(entity(e));
-            }
+            if (o instanceof Entity e && !e.isRemoved()) out.add(entity(e));
         }
-        if (level == null) return;
         int x = net.minecraft.world.level.ChunkPos.getX(chunkKey), z = net.minecraft.world.level.ChunkPos.getZ(chunkKey);
         call(new org.bukkit.event.world.EntitiesLoadEvent(new org.bukkit.craftbukkit.CraftChunk(CraftWorld.of(level), x, z), out));
     }
@@ -610,5 +606,20 @@ public final class Hooks {
     public static boolean cook(ServerLevel level, BlockPos pos, net.minecraft.world.item.ItemStack source, net.minecraft.world.item.ItemStack result) {
         if (!on(org.bukkit.event.block.BlockCookEvent.class)) return false;
         return call(new org.bukkit.event.block.BlockCookEvent(block(level, pos), ItemStack.copyOf(source), ItemStack.copyOf(result))).isCancelled();
+    }
+
+    /** Klick auf das Ergebnis des Steinschneiders. true = abbrechen. */
+    public static boolean stonecutter(ServerPlayer p, net.minecraft.world.inventory.StonecutterMenu menu) {
+        if (!on(org.bukkit.event.inventory.InventoryClickEvent.class)) return false;
+        var inv = new org.bukkit.craftbukkit.inventory.CraftStonecutterInventory(menu.container);
+        boolean c = call(new org.bukkit.event.inventory.InventoryClickEvent(inv, net.minecraft.world.inventory.StonecutterMenu.RESULT_SLOT)).isCancelled();
+        if (c) resyncInventory(p);
+        return c;
+    }
+
+    /** Trichter fuellt einen Komposter. false = Item geht verloren, ohne den Stand zu erhoehen. */
+    public static boolean compost(ServerLevel level, BlockPos pos, net.minecraft.world.item.ItemStack item) {
+        if (!on(io.papermc.paper.event.block.CompostItemEvent.class)) return true;
+        return call(new io.papermc.paper.event.block.CompostItemEvent(block(level, pos), ItemStack.copyOf(item), true)).willRaiseLevel();
     }
 }

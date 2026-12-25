@@ -59,9 +59,9 @@ final class Lang implements Translator {
         }
     }
 
-    /** Spieler mit deutschem Client? (nur fuer Tab-Vorschlaege; Texte laufen ueber den Translator) */
+    /** Spieler mit deutschem Client, Konsole auf deutschem System? (nur fuer Tab-Vorschlaege; Texte laufen ueber den Translator) */
     static boolean german(CommandSender s) {
-        return !(s instanceof Player p) || p.locale().getLanguage().equals("de");
+        return (s instanceof Player p ? p.locale() : Locale.getDefault()).getLanguage().equals("de");
     }
 
     /** Uebersetzbarer Text. Argumente: Komponenten bleiben, alles andere wird als Text eingesetzt. */

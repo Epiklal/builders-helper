@@ -1,6 +1,7 @@
 package de.bauhilfe;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
@@ -23,6 +24,11 @@ final class BuildCheck {
         Probe(Block b, Player p, ItemStack item) {
             super(b, b.getState(), b.getRelative(BlockFace.DOWN), item, p, true, EquipmentSlot.HAND);
         }
+    }
+
+    /** Abenteuer und Zuschauer duerfen nicht frei bauen (wie in Vanilla). */
+    static boolean noBuildMode(Player p) {
+        return p.getGameMode() == GameMode.ADVENTURE || p.getGameMode() == GameMode.SPECTATOR;
     }
 
     static boolean canBuild(Player p, Block b, ItemStack item) {

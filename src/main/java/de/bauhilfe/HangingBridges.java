@@ -208,7 +208,7 @@ final class HangingBridges implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.RIGHT_CLICK_AIR) return;
         e.setCancelled(true); // keine Leine an Zaeune binden
         Player p = e.getPlayer();
-        if (!p.hasPermission("buildershelper.use")) return;
+        if (!p.hasPermission("buildershelper.use") || BuildCheck.noBuildMode(p)) return;
 
         if (p.isSneaking() || e.getClickedBlock() == null) {
             if (firstPoint.remove(p.getUniqueId()) != null) p.sendActionBar(Lang.tr(NamedTextColor.YELLOW, "sel.cleared"));
@@ -250,8 +250,7 @@ final class HangingBridges implements Listener {
         int deckCost = (int) Math.ceil(horizontal) * w; // 1 Block pro Laenge und Reihe
         int chainCost = (int) Math.ceil(horizontal * 2 / 3.0);
         if (!creative) {
-            if (!p.getInventory().containsAtLeast(new ItemStack(deck), deckCost)
-                    || !p.getInventory().containsAtLeast(new ItemStack(Material.IRON_CHAIN), chainCost)) {
+            if (!hasStacks(p, deck, deckCost) || !hasStacks(p, Material.IRON_CHAIN, chainCost)) {
                 p.sendMessage(Lang.tr(NamedTextColor.RED, "err.cost", deckCost, niceName(deck),
                         chainCost, niceName(Material.IRON_CHAIN)));
                 return;
@@ -1014,7 +1013,7 @@ final class HangingBridges implements Listener {
      * von vorne/oben auf den Steg (oder die letzte Reihe) = ganze Bruecke abbauen. Das Material kommt ins Inventar.
      */
     private void hitWithTool(Player p, Bridge br, String id, Entity hit) {
-        if (!p.hasPermission("buildershelper.use")) return; // wie beim Anlegen
+        if (!p.hasPermission("buildershelper.use") || BuildCheck.noBuildMode(p)) return; // wie beim Anlegen
         int now = Bukkit.getCurrentTick();
         Integer last = lastHit.put(p.getUniqueId(), now);
         if (last != null && now - last < 4) return; // ein Schlag kann mehrere Events ausloesen
@@ -1594,12 +1593,29 @@ final class HangingBridges implements Listener {
         }
     }
 
-    /** Menge aus dem Inventar nehmen, in Stapeln (ItemStacks ueber der Stapelgroesse sind nicht erlaubt). */
+    /** Genug davon dabei? Mit zweiter Hand: dort liegt das Bodenmaterial, containsAtLeast laesst sie aus. */
+    private static boolean hasStacks(Player p, Material m, int amount) {
+        ItemStack want = new ItemStack(m), off = p.getInventory().getItemInOffHand();
+        int n = want.isSimilar(off) ? off.getAmount() : 0;
+        for (int i = 0; i < 36 && n < amount; i++) {
+            ItemStack it = p.getInventory().getItem(i);
+            if (it != null && want.isSimilar(it)) n += it.getAmount();
+        }
+        return n >= amount;
+    }
+
+    /** Menge aus dem Inventar nehmen, zuletzt aus der zweiten Hand (removeItem laesst sie aus). */
     private static void removeStacks(Player p, Material m, int amount) {
         int max = m.getMaxStackSize();
-        while (amount > 0) {
+        while (amount > 0) { // in Stapeln: ItemStacks ueber der Stapelgroesse sind nicht erlaubt
             int n = Math.min(max, amount);
-            p.getInventory().removeItem(new ItemStack(m, n));
+            for (ItemStack rest : p.getInventory().removeItem(new ItemStack(m, n)).values()) {
+                ItemStack off = p.getInventory().getItemInOffHand();
+                if (!rest.isSimilar(off)) continue;
+                int left = off.getAmount() - rest.getAmount();
+                off.setAmount(left);
+                p.getInventory().setItemInOffHand(left <= 0 ? null : off);
+            }
             amount -= n;
         }
     }
@@ -1711,7 +1727,7 @@ final class HangingBridges implements Listener {
     }
 
     private void widen(Player p, Bridge br, Entity clicked) {
-        if (!p.hasPermission("buildershelper.use")) return; // wie beim Anlegen
+        if (!p.hasPermission("buildershelper.use") || BuildCheck.noBuildMode(p)) return; // wie beim Anlegen
         // Ein Klick kann mehrere Events ausloesen (Entity + Luft) -> nur einmal pro kurzer Zeit verbreitern
         int now = Bukkit.getCurrentTick();
         Integer last = lastWiden.get(p.getUniqueId());
@@ -1730,7 +1746,7 @@ final class HangingBridges implements Listener {
 
         int cost = (int) Math.ceil(br.horizontal()); // eine Reihe mehr = 1 Block pro Laenge
         boolean creative = p.getGameMode() == GameMode.CREATIVE;
-        if (!creative && !p.getInventory().containsAtLeast(new ItemStack(br.deck()), cost)) {
+        if (!creative && !hasStacks(p, br.deck(), cost)) {
             p.sendActionBar(Lang.tr(NamedTextColor.RED, "err.rowcost", cost, niceName(br.deck())));
             return;
         }

@@ -84,6 +84,13 @@ public class FileConfiguration {
 
     public Object get(String path) { return root.get(path); }
     public boolean contains(String path) { return root.containsKey(path); }
+
+    /** Wert oder Abschnitt vorhanden? */
+    public boolean isSet(String path) {
+        for (String k : root.keySet()) if (k.equals(path) || k.startsWith(path + ".")) return true;
+        return false;
+    }
+
     public boolean isInt(String path) { return root.get(path) instanceof Integer; }
     public int getInt(String path) { return getInt(path, 0); }
 

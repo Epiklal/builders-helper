@@ -474,11 +474,13 @@ final class DiagonalFences implements Listener, Orphans {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return; // Windkugel: Bloecke bleiben
         for (Block b : e.blockList()) removeLinksAt(b);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
+        if (!WoolSlabs.destroys(e.getExplosionResult())) return;
         for (Block b : e.blockList()) removeLinksAt(b);
     }
 
@@ -514,6 +516,8 @@ final class DiagonalFences implements Listener, Orphans {
                 continue;
             }
             World w = en.getWorld();
+            // wird nicht gespeichert -> nach jedem Laden neu setzen (auch wenn der andere Pfosten noch nicht geladen ist)
+            if (en instanceof Shulker) Nms.allowBuildingThrough(en);
             if (!w.isChunkLoaded(c[0] >> 4, c[2] >> 4) || !w.isChunkLoaded(c[3] >> 4, c[5] >> 4)) continue;
             Material a = w.getBlockAt(c[0], c[1], c[2]).getType();
             Material b = w.getBlockAt(c[3], c[4], c[5]).getType();
@@ -522,8 +526,6 @@ final class DiagonalFences implements Listener, Orphans {
             } else if (pdc.getOrDefault(versionKey, PersistentDataType.INTEGER, 1) < VERSION) {
                 en.remove();
                 rebuild.add(link);
-            } else if (en instanceof Shulker) {
-                Nms.allowBuildingThrough(en); // wird nicht gespeichert -> nach jedem Laden neu setzen
             }
         }
         if (rebuild.isEmpty()) return;
